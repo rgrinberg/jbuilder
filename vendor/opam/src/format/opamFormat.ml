@@ -27,50 +27,6 @@ let values_pos = function
 let optelem = OpamStd.Option.map (fun x -> x.pelem)
 let nullposelem = OpamStd.Option.map nullify_pos
 
-(** low-level Pps for the Lines parser ([string list list]) *)
-
-type lines = string list list
-
-let lines_set ~empty ~add ~fold pp1 =
-  pp
-    ~name:(Printf.sprintf "(%s) lines" pp1.ppname)
-    (fun ~pos lines ->
-       List.fold_left (fun (i,acc) -> function
-           | [] -> i + 1, acc
-           | line ->
-             (* XXX POSCHECK *)
-             let pos = { pos with start = i,0 ; stop = i,0 } in
-             i + 1,
-             add (parse pp1 ~pos line) acc)
-         (1, empty) lines
-       |> snd)
-    (fun x ->
-       List.rev (fold (fun v acc -> print pp1 v::acc) x []))
-
-let lines_map ~empty ~add ~fold pp1 =
-  pp
-    ~name:(Printf.sprintf "(%s) lines" pp1.ppname)
-    (fun ~pos lines ->
-       List.fold_left (fun (i,acc) -> function
-           | [] -> i + 1, acc
-           | line ->
-             let pos = { pos with start = i,0 ; stop = i,0 } in
-             (* XXX POSCHECK *)
-             let k,v = parse pp1 ~pos line in
-             i + 1, add k v acc)
-         (1, empty) lines
-       |> snd)
-    (fun x ->
-       List.rev (fold (fun k v acc -> print pp1 (k,v)::acc) x []))
-
-(*
-  let list2 pp1 pp2 =
-    pp ~name:(Printf.sprintf "%s %s" pp1.ppname pp2.ppname)
-      (function [a; b] -> parse pp1 a, parse pp2 b
-              | _ -> unexpected ())
-      (fun (x,y) -> [print pp1 x; print pp2 y])
-*)
-
 (** All Pps dealing with the [value] type *)
 module V = struct
 
@@ -80,13 +36,6 @@ module V = struct
     pp ~name:"bool"
       (fun ~pos:_ v -> match v.pelem with Bool b -> b | _ -> unexpected ())
       (fun b -> nullify_pos (Bool b))
-
-  let int =
-    pp ~name:"int"
-      (fun ~pos:_ v -> match v.pelem with Int i -> i | _ -> unexpected ())
-      (fun i -> nullify_pos (Int i))
-
-  let pos_int = int -| check ~name:"positive-int" (fun i -> i >= 0)
 
   let ident =
     pp ~name:"ident"
@@ -111,24 +60,6 @@ module V = struct
         | CIdent i -> nullify_pos (Ident i)
         | CString s -> nullify_pos (String s))
 
-  let variable_contents =
-    pp ~name:"string-or-stringlist-or-bool"
-      (fun ~pos:_ v ->
-         match v.pelem with
-         | String s -> S s
-         | Bool b -> B b
-         | List l ->
-           L (List.map (fun v ->
-               match v.pelem with String s -> s | _ -> unexpected ())
-               l.pelem)
-         | _ -> unexpected ())
-      (function
-        | S s -> nullify_pos (String s)
-        | B b -> nullify_pos (Bool b)
-        | L l ->
-          nullify_pos (List (nullify_pos (List.map (fun s ->
-              nullify_pos (String s)) l))))
-
   let list =
     pp ~name:"list" ~name_constr:(Printf.sprintf "[%s]")
       (fun ~pos:_ v ->
@@ -136,14 +67,6 @@ module V = struct
          | List l -> l.pelem
          | _ -> [v])
       (fun l -> nullify_pos (List (nullify_pos l)))
-
-  let group =
-    pp ~name:"group" ~name_constr:(Printf.sprintf "(%s)")
-      (fun ~pos:_ v ->
-         match v.pelem with
-         | Group l -> l.pelem
-         | _ -> [v])
-      (fun l -> nullify_pos (Group (nullify_pos l)))
 
   let option =
     pp ~name:"option"
@@ -162,8 +85,6 @@ module V = struct
          | Option (k,l) -> k, l.pelem
          | _ -> bad_format ~pos "Expected an option")
       (function (v, l) -> nullify_pos (Option (v, nullify_pos l)))
-
-  let map_group pp1 = group -| map_list ~posf:value_pos pp1
 
   let list_depth expected_depth =
     let rec depth v =
@@ -234,16 +155,6 @@ module V = struct
       pp3 -|
     pp (fun ~pos:_ ((a,b),c) -> a,b,c) (fun (a,b,c) -> (a,b),c)
 
-  let map_options_3 pp1 pp2 pp3 pp4 =
-    option_depth 3 -|
-    option_strict -| map_option_contents
-      (option_strict -| map_option_contents
-         (option_strict -| map_option_contents
-            pp1 pp2)
-         pp3)
-      pp4 -|
-    pp (fun ~pos:_ (((a,b),c),d) -> a,b,c,d) (fun (a,b,c,d) -> ((a,b),c),d)
-
   let map_pair pp1 pp2 =
     pp ~name:(Printf.sprintf "[%s %s]" pp1.ppname pp2.ppname)
       (fun ~pos:_ v -> match v.pelem with
@@ -252,18 +163,6 @@ module V = struct
          | _ -> unexpected ())
       (fun (a, b) ->
          nullify_pos @@ List (nullify_pos @@ [pp1.print a; pp2.print b]))
-
-  let map_triple pp1 pp2 pp3 =
-    pp ~name:(Printf.sprintf "[%s %s %s]" pp1.ppname pp2.ppname pp3.ppname)
-      (fun ~pos:_ v -> match v.pelem with
-         | List { pelem = [a; b; c]; _} ->
-           parse pp1 ~pos:(value_pos a) a,
-           parse pp2 ~pos:(value_pos b) b,
-           parse pp3 ~pos:(value_pos c) c
-         | _ -> unexpected ())
-      (fun (a, b, c) ->
-         nullify_pos @@ List (nullify_pos @@
-                              [pp1.print a; pp2.print b; pp3.print c]))
 
   (** Pps for the [value] type to higher level types *)
 
@@ -323,7 +222,7 @@ module V = struct
     let print_filter f =
       let rec aux ?(context=`Or) f =
         let group_if ?(cond=false) f =
-          if cond || OpamFormatConfig.(!r.all_parens)
+          if cond
           then nullify_pos @@ Group (nullify_pos [f])
           else f
         in
@@ -375,7 +274,7 @@ module V = struct
     let rec print_constraints cs =
       let rec aux ?(in_and=false) cs =
         let group_if ?(cond=false) f =
-          if cond || OpamFormatConfig.(!r.all_parens)
+          if cond
           then nullify_pos @@ Group (nullify_pos [f])
           else f
         in
@@ -423,7 +322,7 @@ module V = struct
     let rec print_cs cs = (* form -> val list *)
       let rec aux ?(in_and=false) cs =
         let group_if ?(cond=false) f =
-          if cond || OpamFormatConfig.(!r.all_parens)
+          if cond
           then nullify_pos @@ Group (nullify_pos [f])
           else f
         in
@@ -529,7 +428,7 @@ module V = struct
     let rec print_formula ?(inner=false) f =
       let rec aux ?(in_and=false) f =
         let group_if ?(cond=false) f =
-          if cond || OpamFormatConfig.(!r.all_parens)
+          if cond
           then nullify_pos @@ Group (nullify_pos [f])
           else f
         in
@@ -603,17 +502,6 @@ end
     bindings). *)
 module I = struct
 
-  let file =
-    pp ~name:"opam-file"
-      (fun ~pos:_ file ->
-         OpamFilename.of_string file.file_name,
-         file.file_contents)
-      (fun (file_name, file_contents) ->
-         { file_name = OpamFilename.to_string file_name;
-           file_contents })
-
-  let map_file pp1 = file -| map_snd pp1
-
   let item =
     pp ~name:"field-binding"
       (fun ~pos:_ v -> match v.pelem with
@@ -636,21 +524,6 @@ module I = struct
            bad_format ~pos "Duplicate section")
       (fun l -> [None, pp1.print l])
 
-  let section kind =
-    pp ~name:"file-section"
-      (fun ~pos:_ v -> match v.pelem with
-         | Section ({section_kind; _} as s) when section_kind.pelem = kind ->
-           optelem s.section_name, s.section_items.pelem
-         | Section sec ->
-           bad_format ~pos:v.pos "Unexpected section %s" sec.section_kind.pelem
-         | Variable (k,_) ->
-           bad_format ~pos:v.pos "Unexpected field %s" k.pelem)
-      (fun (name, items) ->
-         nullify_pos @@ Section {
-             section_kind = nullify_pos kind;
-             section_name = nullposelem name;
-             section_items = nullify_pos items })
-
   type ('a, 'value) fields_def = (string * ('a, 'value) field_parser) list
 
   let fields ?name ~empty ?(sections=[]) ?(mandatory_fields=[]) ppas =
@@ -661,31 +534,6 @@ module I = struct
           type t = string * string option
           let compare = compare
           let to_string (s,o) = s ^ OpamStd.Option.to_string ((^) "^") o
-          let to_json (s,o) =
-            `O (("kind", `String s) ::
-                match o with None -> [] | Some s -> ["name", `String s])
-          (* these serializers/deserializers are not accessible
-             from the OpamFormat.mli interface, so there are not currently
-             tested -- it's not clear if usage of the SEM functor touches
-             them in any way... *)
-          let of_json = function
-            | `O dict ->
-              begin try
-                  match OpamStd.List.assoc String.equal "kind" dict with
-                  | `String s ->
-                    begin
-                      let o =
-                        if not (OpamStd.List.mem_assoc String.equal
-                                  "name" dict) then None else
-                        match OpamStd.List.assoc String.equal "name" dict with
-                        | `String s -> Some s
-                        | _ -> raise Not_found
-                      in Some (s, o)
-                    end
-                  | _ -> raise Not_found
-                with Not_found -> None
-              end
-            | _ -> None
         end)
       in
       (* XXX trasnform field map into set *)
@@ -777,33 +625,6 @@ module I = struct
     in
     pp ?name parse print
 
-  let show_errors ?name
-      ?(strict=OpamFormatConfig.(!r.strict))
-      ?(condition=fun _ -> true)
-      () =
-    let parse ~pos (t, errs) =
-      let file = pos.filename in
-      if errs = [] then t
-      else if strict then raise (Bad_format_list (List.rev_map snd errs))
-      else
-        (if condition t then
-           OpamConsole.warning
-             "Errors in %s, some fields have been ignored:\n%s"
-             file
-             (OpamStd.Format.itemize
-                (fun e -> OpamPp.string_of_bad_format (Bad_format e))
-                (List.rev_map snd errs))
-         else
-           OpamConsole.log "FORMAT" "File errors in %s, ignored fields: %s"
-             file
-             (OpamStd.List.concat_map "; "
-                (fun e -> OpamPp.string_of_bad_format (Bad_format e))
-                (List.rev_map snd errs));
-         t)
-    in
-    let print t = t, [] in
-    pp ?name parse print
-
   let on_errors ?name f =
     let parse ~pos:_ (t, errs) =
       List.fold_left f t errs
@@ -835,29 +656,19 @@ module I = struct
          | [v] -> Some (parse ~pos v), items)
       snd
 
-
-  let extract_field name =
-    partition_fields ((=) name) -|
-    (map_fst @@ opt @@
-     singleton -| item -|
-     pp ~name:(Printf.sprintf "'%s:' field" name)
-       (fun ~pos:_ (_,v) -> v)
-       (fun v -> name,v))
-
   let validate_opam_version
       ?(optional=false)
       ~format_version
       ?(f=fun v -> v == format_version || OpamVersion.(compare format_version (nopatch v) >= 0))
       ~pos v =
-    if not OpamFormatConfig.(!r.skip_version_checks) then
-      let ok = match v with
-        | Some v -> f v
-        | None -> optional
-      in
-      if not ok then
-        OpamPp.bad_version ~pos
-          "unsupported or missing file format version; should be %s or older"
-          (OpamVersion.to_string format_version)
+    let ok = match v with
+      | Some v -> f v
+      | None -> optional
+    in
+    if not ok then
+      OpamPp.bad_version ~pos
+        "unsupported or missing file format version; should be %s or older"
+        (OpamVersion.to_string format_version)
 
   let check_opam_version
       ?(optional=false)
@@ -868,7 +679,7 @@ module I = struct
     let name = "opam-version" in
     let opam_v = V.string -| of_module name (module OpamVersion) in
     let f_opt v =
-      OpamFormatConfig.(!r.skip_version_checks) || match v with
+      match v with
       | Some v -> f v
       | None -> optional
     in
@@ -913,31 +724,4 @@ module I = struct
            in
            opam_v :: items
          | Some _, items -> items)
-
-  type signature = string * string * string
-
-  let signature =
-    V.list -| (V.string ^+ V.string ^+ last -| V.string) -|
-    pp (fun ~pos:_ (a,(b,c)) -> a,b,c) (fun (a,b,c) -> a,(b,c))
-
-  exception Invalid_signature of pos * (string*string*string) list option
-
-  let signed ~check =
-    let module OpamPrinter = OpamPrinter.FullPos in
-    let pp_sig = V.map_list ~depth:2 signature in
-    extract_field "signature" -|
-    pp ~name:"signed-file"
-      (fun ~pos -> function
-         | Some sgs, items ->
-           let sgs = parse ~pos pp_sig sgs in
-           let str = OpamPrinter.Normalise.items items in
-           if not (check sgs str) then
-             raise (Invalid_signature (pos, Some sgs))
-           else (sgs, items)
-         | None, _ ->
-           raise (Invalid_signature (pos, None)))
-      (fun (sgs, items) ->
-         assert (check sgs (OpamPrinter.Normalise.items items));
-         Some (print pp_sig sgs),
-         items)
 end

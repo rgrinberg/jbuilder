@@ -11,8 +11,6 @@
 
 (** Defines the types for the opam format lexer and parser *)
 
-(** Type definitions used by the legacy and the new full position modules *)
-
 (** Relational operators *)
 type relop = [ `Eq  (** [=] *)
              | `Neq (** [!=] *)
@@ -27,11 +25,6 @@ type logop = [ `And (** [&] *) | `Or (** [|] *) ]
 
 (** Prefix operators *)
 type pfxop = [ `Not (** [!] *) | `Defined (** [?] *) ]
-
-type file_name = string
-
-(** Source file positions: [(filename, line, column)] *)
-type pos = file_name * int * int
 
 (** Environment variable update operators *)
 type env_update_op = Eq       (** [=] *)
@@ -54,7 +47,7 @@ module FullPos = struct
     stop: int * int;  (* line, column *)
   }
 
-  (** [with_pos] type, used for all units, embedding the element [pelem] ans
+  (** [with_pos] type, used for all units, embedding the element [pelem] and
       its position [pos] *)
   type 'a with_pos = {
     pelem : 'a;
@@ -124,31 +117,3 @@ module FullPos = struct
   }
 
 end
-
-type value =
-  | Bool of pos * bool
-  | Int of pos * int
-  | String of pos * string
-  | Relop of pos * relop * value * value
-  | Prefix_relop of pos * relop * value
-  | Logop of pos * logop * value * value
-  | Pfxop of pos * pfxop * value
-  | Ident of pos * string
-  | List of pos * value list
-  | Group of pos * value list
-  | Option of pos * value * value list
-  | Env_binding of pos * value * env_update_op * value
-
-type opamfile_section = {
-  section_kind  : string;
-  section_name  : string option;
-  section_items : opamfile_item list
-}
-and opamfile_item =
-  | Section of pos * opamfile_section
-  | Variable of pos * string * value
-
-type opamfile = {
-  file_contents: opamfile_item list;
-  file_name    : file_name;
-}

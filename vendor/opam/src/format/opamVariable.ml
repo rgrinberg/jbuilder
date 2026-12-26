@@ -23,14 +23,6 @@ let string_of_variable_contents = function
   | S s -> s
   | L l -> String.concat " " l
 
-let string str = S str
-
-let bool b = B b
-
-let int i = string (string_of_int i)
-
-let dirname dir = string (OpamFilename.Dir.to_string dir)
-
 module Full = struct
 
   type scope =
@@ -57,40 +49,14 @@ module Full = struct
     in
     { scope; variable }
 
-  (* Read the variables overridden through the environment *)
-  let read_from_env v =
-    let var_str = to_string (variable v) in
-    let undash = OpamStd.String.map (function '-' -> '_' | c -> c) in
-    let var_hook =
-      match package v with
-      | Some n ->
-        Printf.sprintf "%s_%s" (undash (OpamPackage.Name.to_string n))
-          (undash var_str)
-      | None -> undash var_str
-    in
-    try match OpamStd.Env.get ("OPAMVAR_" ^ var_hook) with
-      | "true"  | "1" -> Some (bool true)
-      | "false" | "0" -> Some (bool false)
-      | s             -> Some (string s)
-    with Not_found -> None
-
-  let global variable =
-    { scope = Global; variable }
-
-  let self variable =
-    { scope = Self; variable }
-
-  let is_global variable = match variable.scope with
-    | Global -> true
-    | Self | Package _ -> false
+  let global variable = { scope = Global; variable }
+  let self variable = { scope = Self; variable }
 
   let of_string s =
     match OpamStd.String.rcut_at s ':' with
     | None -> global (of_string s)
-    | Some ("_",v) ->
-      { scope = Self; variable = of_string v }
-    | Some (p,v) ->
-      create (OpamPackage.Name.of_string p) (of_string v)
+    | Some ("_",v) -> { scope = Self; variable = of_string v }
+    | Some (p,v) -> create (OpamPackage.Name.of_string p) (of_string v)
 
   let to_string t =
     let prefix =
@@ -100,13 +66,6 @@ module Full = struct
       | Package p -> OpamPackage.Name.to_string p ^ ":"
     in
     prefix ^ to_string t.variable
-
-  let to_json x =
-    `String (to_string x)
-
-  let of_json = function
-    | `String s -> (try Some (of_string s) with _ -> None)
-    | _ -> None
 
   let compare {scope; variable} fv =
     match scope, fv.scope with
@@ -126,12 +85,9 @@ module Full = struct
     type t = tmp
     let compare = compare
     let to_string = to_string
-    let to_json = to_json
-    let of_json = of_json
   end
 
   module Set = OpamStd.Set.Make(O)
-
   module Map = OpamStd.Map.Make(O)
 
 end

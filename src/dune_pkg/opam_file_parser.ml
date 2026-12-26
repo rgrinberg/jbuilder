@@ -1538,3 +1538,56 @@ let parse_opam_file ~contents ~filename : OpamFile.OPAM.t =
     ; format_errors = st.format_errors
     }
 ;;
+
+let v_1_3_dev3 = OpamVersion.of_string "1.3~dev3"
+
+let parse_dot_config ~contents ~filename
+  : (OpamVariable.t * OpamTypes.variable_contents) list
+  =
+  let file =
+    try parse ~filename contents with
+    | Parse_error (pos, msg) -> raise (OpamPp.Bad_format (Some pos, msg))
+  in
+  let parse_var_contents (v : value) : OpamTypes.variable_contents =
+    match v.pelem with
+    | Bool b -> B b
+    | String s -> S s
+    | List { pelem = items; _ } ->
+      L
+        (List.map items ~f:(function
+           | { pelem = String s; _ } -> s
+           | { pos; _ } -> raise (OpamPp.Bad_format (Some pos, "expected string"))))
+    | _ -> raise (OpamPp.Bad_format (Some v.pos, "expected bool, string or string list"))
+  in
+  let parse_vars items =
+    List.map items ~f:(function
+      | { pelem = Variable (k, v); _ } ->
+        OpamVariable.of_string k.pelem, parse_var_contents v
+      | { pos; _ } -> raise (OpamPp.Bad_format (Some pos, "expected variable binding")))
+  in
+  let opam_version =
+    List.find_map file.file_contents ~f:(function
+      | { pelem = Variable ({ pelem = "opam-version"; _ }, { pelem = String s; _ }); _ }
+        -> Some (OpamVersion.of_string s)
+      | _ -> None)
+  in
+  match opam_version with
+  | Some v when OpamVersion.compare v v_1_3_dev3 > 0 ->
+    OpamFormat.I.validate_opam_version
+      ~optional:true
+      ~format_version:OpamFile.OPAM.format_version
+      ~pos:(OpamTypesBase.pos_file (OpamFilename.raw filename))
+      opam_version;
+    List.find_map file.file_contents ~f:(function
+      | { pelem =
+            Section
+              { section_kind = { pelem = "variables"; _ }
+              ; section_name = None
+              ; section_items = { pelem = items; _ }
+              }
+        ; _
+        } -> Some (parse_vars items)
+      | _ -> None)
+    |> Option.value ~default:[]
+  | _ -> parse_vars file.file_contents
+;;

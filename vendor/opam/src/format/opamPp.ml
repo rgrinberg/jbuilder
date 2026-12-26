@@ -130,13 +130,6 @@ let identity = {
   name_constr = (fun x -> x);
 }
 
-let ignore = {
-  parse = (fun ~pos:_ -> OpamStd.Option.none);
-  print = (fun _ -> assert false);
-  ppname = "ignored";
-  name_constr = (fun _ -> "<ignored>");
-}
-
 let check ?name ?(raise=bad_format) ?errmsg f =
   pp
     ?name
@@ -147,12 +140,7 @@ let check ?name ?(raise=bad_format) ?errmsg f =
          | None -> unexpected ()
        else x)
     (fun x ->
-       assert (
-         f x ||
-         (OpamConsole.error "Check failed on value printing%s%s"
-            (match name with Some n -> " at "^n | None -> "")
-            (match errmsg with Some e -> " ("^e^")" | None -> "");
-          false));
+       assert (f x);
        x)
 
 let map_pair ?name ?posf1 ?posf2 (pp1: ('a,'b) t) (pp2: ('c,'d) t) =
@@ -173,11 +161,6 @@ let map_fst pp1 =
     (fun ~pos (a,b) -> pp1.parse ~pos a, b)
     (fun (a, b) -> pp1.print a, b)
 
-let map_snd pp1 =
-  pp
-    (fun ~pos (a,b) -> a, pp1.parse ~pos b)
-    (fun (a, b) -> a, pp1.print b)
-
 let map_list ?name ?posf pp1 =
   let name = match name with
     | None -> pp1.ppname ^ "*"
@@ -188,15 +171,6 @@ let map_list ?name ?posf pp1 =
        let posf = OpamStd.Option.default (fun _ -> pos) posf in
        List.rev (List.rev_map (fun x -> parse pp1 ~pos:(posf x) x) l))
     (List.rev @* List.rev_map (print pp1))
-
-let map_option ?name pp1 =
-  let name = match name with
-    | None -> pp1.ppname ^ "?"
-    | Some n -> n
-  in
-  pp ~name
-    (fun ~pos -> OpamStd.Option.map (parse pp1 ~pos))
-    (OpamStd.Option.map (print pp1))
 
 let singleton = {
   parse = (fun ~pos:_ -> function [x] -> x | _ -> unexpected ());
@@ -235,11 +209,6 @@ let opt pp1 =
     ~name:("?"^pp1.ppname)
     (fun ~pos -> function [] -> None | l -> Some (pp1.parse ~pos l))
     (function Some x -> pp1.print x | None -> [])
-
-let default d =
-  pp
-    (fun ~pos:_ -> function None -> d | Some x -> x)
-    (fun x -> Some x)
 
 let fallback pp1 pp2 =
   let parse ~pos x =
@@ -287,11 +256,4 @@ let ppacc_ignore = {
   print = (fun s -> s, None);
   ppname = "<ignored>";
   name_constr = (fun _ -> "<ignored>");
-}
-
-let embed set get ppacc = {
-  parse = (fun ~pos (acc, x) -> set (ppacc.parse ~pos (get acc, x)) acc);
-  print = (fun s -> let s1, v = ppacc.print (get s) in set s1 s, v);
-  ppname = ppacc.ppname;
-  name_constr = ppacc.name_constr;
 }

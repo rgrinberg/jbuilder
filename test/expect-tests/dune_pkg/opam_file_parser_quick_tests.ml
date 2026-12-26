@@ -9,45 +9,19 @@ let quick_test_config =
   }
 ;;
 
-let old_parse_file ~filename s =
-  try Ok (OpamParser.FullPos.string s filename) with
-  | OpamLexer.Error msg -> Error msg
-  | Stdlib.Parsing.Parse_error -> Error "Parse error"
-  | Failure msg -> Error msg
-;;
-
-let new_parse_file ~filename s =
+let parse_file ~filename s =
   try Ok (Parser.parse ~filename s) with
   | Parser.Parse_error (_, msg) -> Error msg
   | Failure msg -> Error msg
 ;;
 
-let old_parse_value s =
-  try Ok (OpamParser.FullPos.value_from_string s "<test>") with
-  | OpamLexer.Error msg -> Error msg
-  | Stdlib.Parsing.Parse_error -> Error "Parse error"
-  | Failure msg -> Error msg
-;;
-
-let new_parse_value s =
+let parse_value s =
   try Ok (Parser.parse_value ~filename:"<test>" s) with
   | Parser.Parse_error (_, msg) -> Error msg
   | Failure msg -> Error msg
 ;;
 
-let old_parse_opam ~filename s =
-  let fn = OpamFilename.raw filename in
-  let pos = OpamTypesBase.pos_file fn in
-  try
-    let syntax = OpamFile.Syntax.of_string (OpamFile.make fn) s in
-    Ok (OpamPp.parse OpamFile.OPAM.pp_raw_fields ~pos syntax.file_contents)
-  with
-  | OpamPp.Bad_version (_, msg) -> Error (`Version msg)
-  | OpamPp.Bad_format (_, msg) -> Error (`Format msg)
-  | Failure msg -> Error (`Other msg)
-;;
-
-let new_parse_opam ~filename s =
+let parse_opam ~filename s =
   try Ok (Parser.parse_opam_file ~contents:s ~filename) with
   | OpamPp.Bad_version (_, msg) -> Error (`Version msg)
   | OpamPp.Bad_format (_, msg) -> Error (`Format msg)
@@ -447,35 +421,6 @@ module Gen_opam = struct
   ;;
 end
 
-let has_escaped_eol_indent s =
-  let len = String.length s in
-  let rec loop i =
-    if i + 2 >= len
-    then false
-    else if Char.equal s.[i] '\\'
-    then (
-      let j =
-        if Char.equal s.[i + 1] '\n'
-        then i + 2
-        else if Char.equal s.[i + 1] '\r' && i + 2 < len && Char.equal s.[i + 2] '\n'
-        then i + 3
-        else -1
-      in
-      if j >= 0 && j < len && (Char.equal s.[j] ' ' || Char.equal s.[j] '\t')
-      then true
-      else loop (i + 1))
-    else loop (i + 1)
-  in
-  loop 0
-;;
-
-(* On syntax errors in files with opam-version > 2.1, OpamBaseParser returns a
-   synthetic [header; # {}] sentinel whose header positions include leading
-   whitespace before the ident/string (a quirk of its 3-token lookahead).
-   On strings containing [\<eol><spaces>], OpamLexer calls [Lexing.new_line]
-   after skipping indentation, shifting column numbers on that line.
-   Compare sentinel/escaped-indent ASTs without those position quirks, and
-   compare all other ASTs with full exact positions. *)
 let strip_pos (v : OpamParserTypes.FullPos.value) =
   let open OpamParserTypes.FullPos in
   let np = OpamTypesBase.pos_null in
@@ -517,171 +462,188 @@ let strip_opamfile_pos (f : OpamParserTypes.FullPos.opamfile) =
   { f with file_contents = List.map ~f:go_item f.file_contents }
 ;;
 
-let opamfile_equal_modulo_quirks
-      s
-      (a : OpamParserTypes.FullPos.opamfile)
-      (b : OpamParserTypes.FullPos.opamfile)
-  =
-  if Stdlib.( = ) a b
-  then true
-  else if has_escaped_eol_indent s
-  then Stdlib.( = ) (strip_opamfile_pos a) (strip_opamfile_pos b)
-  else (
-    match a.file_contents, b.file_contents with
-    | ( [ { pelem = Variable ({ pelem = "opam-version"; _ }, { pelem = String v1; _ }); _ }
-        ; { pelem = Section { section_kind = { pelem = "#"; _ }; _ }; _ }
-        ]
-      , [ { pelem = Variable ({ pelem = "opam-version"; _ }, { pelem = String v2; _ })
-          ; _
-          }
-        ; { pelem = Section { section_kind = { pelem = "#"; _ }; _ }; _ }
-        ] ) -> String.equal a.file_name b.file_name && String.equal v1 v2
-    | _ -> false)
+let rec value_has_newline (v : OpamParserTypes.FullPos.value) =
+  match v.pelem with
+  | String s -> String.contains s '\n'
+  | Bool _ | Int _ | Ident _ -> false
+  | Relop (_, a, b) | Logop (_, a, b) | Env_binding (a, _, b) ->
+    value_has_newline a || value_has_newline b
+  | Prefix_relop (_, a) | Pfxop (_, a) -> value_has_newline a
+  | List l | Group l -> List.exists l.pelem ~f:value_has_newline
+  | Option (a, l) -> value_has_newline a || List.exists l.pelem ~f:value_has_newline
+;;
+
+let rec item_has_newline (it : OpamParserTypes.FullPos.opamfile_item) =
+  match it.pelem with
+  | Variable (_, v) -> value_has_newline v
+  | Section s ->
+    Option.exists s.section_name ~f:(fun n -> String.contains n.pelem '\n')
+    || List.exists s.section_items.pelem ~f:item_has_newline
+;;
+
+let file_has_newline (f : OpamParserTypes.FullPos.opamfile) =
+  List.exists f.file_contents ~f:item_has_newline
+;;
+
+let normalize_opam opam =
+  let extensions = OpamStd.String.Map.map strip_pos (OpamFile.OPAM.extensions opam) in
+  opam |> OpamFile.OPAM.with_format_errors [] |> OpamFile.OPAM.with_extensions extensions
+;;
+
+let check_file_roundtrip ~filename s =
+  match parse_file ~filename s with
+  | Error _ -> ()
+  | Ok ast ->
+    (match OpamPrinter.FullPos.opamfile ast with
+     | exception Invalid_argument _ -> ()
+     | printed ->
+       (match parse_file ~filename printed with
+        | Error err ->
+          Printf.ksprintf
+            failwith
+            "Reparsing printed opam file failed on %S\nprinted:\n%s\nerr: %s"
+            s
+            printed
+            err
+        | Ok ast2 ->
+          let printed2 = OpamPrinter.FullPos.opamfile ast2 in
+          (match parse_file ~filename printed2 with
+           | Error err ->
+             Printf.ksprintf
+               failwith
+               "Reparsing printed2 failed on %S\nprinted2:\n%s\nerr: %s"
+               s
+               printed2
+               err
+           | Ok ast3 ->
+             if
+               (not (file_has_newline ast))
+               && not (Stdlib.( = ) (strip_opamfile_pos ast2) (strip_opamfile_pos ast3))
+             then
+               Printf.ksprintf
+                 failwith
+                 "Round-trip AST not idempotent on %S\nprinted1:\n%s\nprinted2:\n%s"
+                 s
+                 printed
+                 printed2)))
 ;;
 
 let%quick_test
-    ("syntax parser matches OpamBaseParser on structured files"
+    ("syntax parser round-trips through OpamPrinter on structured files"
      [@config quick_test_config])
   =
   fun (s : (string[@generator Gen_syntax.file])) ->
-  let filename = "test.opam" in
-  match old_parse_file ~filename s, new_parse_file ~filename s with
-  | Ok old_ast, Ok new_ast ->
-    if not (opamfile_equal_modulo_quirks s old_ast new_ast)
-    then
-      Printf.ksprintf
-        failwith
-        "AST mismatch on %S\nold: %s\nnew: %s"
-        s
-        (OpamPrinter.FullPos.opamfile old_ast)
-        (OpamPrinter.FullPos.opamfile new_ast)
-  | Error _, Error _ -> ()
-  | Ok _, Error err ->
-    Printf.ksprintf failwith "New parser rejected valid input %S: %s" s err
-  | Error err, Ok _ ->
-    Printf.ksprintf failwith "New parser accepted invalid input %S (old err: %s)" s err
+  check_file_roundtrip ~filename:"test.opam" s
 ;;
 
 let%quick_test
-    ("value parser matches OpamBaseParser.value on structured values"
+    ("value parser round-trips through OpamPrinter on structured values"
      [@config quick_test_config])
   =
   fun (s : (string[@generator Gen_syntax.value])) ->
-  match old_parse_value s, new_parse_value s with
-  | Ok old_v, Ok new_v ->
-    let ok =
-      if has_escaped_eol_indent s
-      then
-        String.equal (OpamPrinter.FullPos.value old_v) (OpamPrinter.FullPos.value new_v)
-      else Stdlib.( = ) old_v new_v
-    in
-    if not ok
-    then
-      Printf.ksprintf
-        failwith
-        "Value AST mismatch on %S\nold: %s\nnew: %s"
-        s
-        (OpamPrinter.FullPos.value old_v)
-        (OpamPrinter.FullPos.value new_v)
-  | Error _, Error _ -> ()
-  | Ok _, Error err ->
-    Printf.ksprintf failwith "New value parser rejected valid input %S: %s" s err
-  | Error err, Ok _ ->
-    Printf.ksprintf
-      failwith
-      "New value parser accepted invalid input %S (old err: %s)"
-      s
-      err
+  match parse_value s with
+  | Error _ -> ()
+  | Ok v ->
+    let printed = OpamPrinter.FullPos.value v in
+    (match parse_value printed with
+     | Error err ->
+       Printf.ksprintf
+         failwith
+         "Reparsing printed value failed on %S\nprinted: %s\nerr: %s"
+         s
+         printed
+         err
+     | Ok v2 ->
+       let printed2 = OpamPrinter.FullPos.value v2 in
+       if (not (value_has_newline v)) && not (String.equal printed printed2)
+       then
+         Printf.ksprintf
+           failwith
+           "Round-trip value not idempotent on %S\nprinted1: %s\nprinted2: %s"
+           s
+           printed
+           printed2;
+       (match parse_value printed2 with
+        | Error err ->
+          Printf.ksprintf
+            failwith
+            "Reparsing printed2 value failed on %S\nprinted2: %s\nerr: %s"
+            s
+            printed2
+            err
+        | Ok v3 ->
+          if
+            (not (value_has_newline v))
+            && not (Stdlib.( = ) (strip_pos v2) (strip_pos v3))
+          then
+            Printf.ksprintf
+              failwith
+              "Round-trip value AST not idempotent on %S\nprinted1: %s\nprinted2: %s"
+              s
+              printed
+              printed2))
 ;;
 
 let%quick_test
-    ("syntax parser matches OpamBaseParser on random token soup"
+    ("syntax parser handles random token soup without crashing"
      [@config quick_test_config])
   =
   fun (s : (string[@generator Gen_fuzz.fuzz_string])) ->
-  let filename = "fuzz.opam" in
-  match old_parse_file ~filename s, new_parse_file ~filename s with
-  | Ok old_ast, Ok new_ast ->
-    if not (opamfile_equal_modulo_quirks s old_ast new_ast)
-    then
-      Printf.ksprintf
-        failwith
-        "Fuzz AST mismatch on %S\nold: %s\nnew: %s"
-        s
-        (OpamPrinter.FullPos.opamfile old_ast)
-        (OpamPrinter.FullPos.opamfile new_ast)
-  | Error _, Error _ -> ()
-  | Ok _, Error err ->
-    Printf.ksprintf failwith "New parser rejected fuzz input %S: %s" s err
-  | Error err, Ok _ ->
-    Printf.ksprintf failwith "New parser accepted fuzz input %S (old err: %s)" s err
+  check_file_roundtrip ~filename:"fuzz.opam" s
 ;;
 
 let%quick_test
-    ("syntax parser matches OpamBaseParser on arbitrary strings"
+    ("syntax parser handles arbitrary strings without crashing"
      [@config quick_test_config])
   =
-  fun (s : string) ->
-  let filename = "arb.opam" in
-  match old_parse_file ~filename s, new_parse_file ~filename s with
-  | Ok old_ast, Ok new_ast ->
-    if not (opamfile_equal_modulo_quirks s old_ast new_ast)
-    then Printf.ksprintf failwith "Arbitrary string AST mismatch on %S" s
-  | Error _, Error _ -> ()
-  | Ok _, Error err ->
-    Printf.ksprintf failwith "New parser rejected arbitrary string %S: %s" s err
-  | Error err, Ok _ ->
-    Printf.ksprintf failwith "New parser accepted arbitrary string %S (old err: %s)" s err
+  fun (s : string) -> check_file_roundtrip ~filename:"arb.opam" s
 ;;
 
 let%quick_test
-    ("direct OpamFile.OPAM.t parser matches OpamPp on structured opam files"
+    ("direct OpamFile.OPAM.t parser agrees across OpamPrinter round-trip"
      [@config quick_test_config])
   =
   fun (s : (string[@generator Gen_opam.opam_file])) ->
   let filename = "/pkg.opam" in
-  match old_parse_opam ~filename s, new_parse_opam ~filename s with
-  | Ok old_o, Ok new_o ->
-    let norm o =
-      let has_errs = not (List.is_empty (OpamFile.OPAM.format_errors o)) in
-      let o = OpamFile.OPAM.with_format_errors [] o in
-      o, has_errs
-    in
-    let old_n, old_has_err = norm old_o in
-    let new_n, new_has_err = norm new_o in
-    if (not (OpamFile.OPAM.equal old_n new_n)) || Bool.(old_has_err <> new_has_err)
-    then
-      Printf.ksprintf
-        failwith
-        "OPAM mismatch on %S (old_has_err=%b, new_has_err=%b, ext_eq=%b, url_eq=%b, \
-         dep_eq=%b, feat_eq=%b)"
-        s
-        old_has_err
-        new_has_err
-        (Stdlib.( = ) (OpamFile.OPAM.extensions old_n) (OpamFile.OPAM.extensions new_n))
-        (Stdlib.( = ) (OpamFile.OPAM.url old_n) (OpamFile.OPAM.url new_n))
-        (Stdlib.( = ) (OpamFile.OPAM.depends old_n) (OpamFile.OPAM.depends new_n))
-        (Stdlib.( = ) (OpamFile.OPAM.features old_n) (OpamFile.OPAM.features new_n))
-  | Error _, Error _ -> ()
-  | Ok _, Error _ ->
-    Printf.ksprintf failwith "New OPAM parser rejected valid opam file %S" s
-  | Error _, Ok _ ->
-    Printf.ksprintf failwith "New OPAM parser accepted invalid opam file %S" s
+  match parse_opam ~filename s, parse_file ~filename s with
+  | Ok _opam1, Ok ast when not (file_has_newline ast) ->
+    (match OpamPrinter.FullPos.opamfile ast with
+     | exception Invalid_argument _ -> ()
+     | printed ->
+       (match parse_opam ~filename printed, parse_file ~filename printed with
+        | Error _, _ | _, Error _ ->
+          Printf.ksprintf
+            failwith
+            "Direct OPAM parser rejected printed file for %S\nprinted:\n%s"
+            s
+            printed
+        | Ok opam2, Ok ast2 ->
+          let printed2 = OpamPrinter.FullPos.opamfile ast2 in
+          (match parse_opam ~filename printed2 with
+           | Error _ ->
+             Printf.ksprintf
+               failwith
+               "Direct OPAM parser rejected printed2 file for %S\nprinted2:\n%s"
+               s
+               printed2
+           | Ok opam3 ->
+             let n2 = normalize_opam opam2 in
+             let n3 = normalize_opam opam3 in
+             if not (OpamFile.OPAM.equal n2 n3)
+             then
+               Printf.ksprintf
+                 failwith
+                 "Direct OPAM round-trip mismatch on %S\nprinted1:\n%s\nprinted2:\n%s"
+                 s
+                 printed
+                 printed2)))
+  | _ -> ()
 ;;
 
 let%quick_test
-    ("direct OpamFile.OPAM.t parser matches OpamPp on random token soup"
+    ("direct OpamFile.OPAM.t parser handles random token soup without crashing"
      [@config quick_test_config])
   =
   fun (s : (string[@generator Gen_fuzz.fuzz_string])) ->
-  let filename = "/fuzz.opam" in
-  match old_parse_opam ~filename s, new_parse_opam ~filename s with
-  | Ok old_o, Ok new_o ->
-    let old_n = OpamFile.OPAM.with_format_errors [] old_o in
-    let new_n = OpamFile.OPAM.with_format_errors [] new_o in
-    if not (OpamFile.OPAM.equal old_n new_n)
-    then Printf.ksprintf failwith "OPAM fuzz mismatch on %S" s
-  | Error _, Error _ -> ()
-  | Ok _, Error _ -> Printf.ksprintf failwith "New OPAM parser rejected fuzz input %S" s
-  | Error _, Ok _ -> Printf.ksprintf failwith "New OPAM parser accepted fuzz input %S" s
+  ignore (parse_opam ~filename:"/fuzz.opam" s)
 ;;
