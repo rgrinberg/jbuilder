@@ -11,12 +11,11 @@
 
 open Dune_lang.Opam_core
 
-(** Functions for reading and writing OPAM files *)
+(** OPAM file data structures *)
 
 open OpamTypes
 open OpamParserTypes.FullPos
 
-(** Package descriptions *)
 module Descr : sig
   type t
 
@@ -27,7 +26,6 @@ module Descr : sig
   val full : t -> string
 end
 
-(** Urls for OPAM repositories *)
 module URL : sig
   type t
 
@@ -52,60 +50,48 @@ module URL : sig
   val with_url : url -> t -> t
 end
 
-(** OPAM files *)
 module OPAM : sig
   type t =
     { opam_version : opam_version
-    ; (* Package ident *)
-      name : name option
+    ; name : name option
     ; version : version option
-    ; (* Relationships; solver and availability info *)
-      depends : filtered_formula
+    ; depends : filtered_formula
     ; depopts : filtered_formula
     ; conflicts : filtered_formula
     ; conflict_class : name list
     ; available : filter
     ; flags : package_flag list
     ; env : env_update list
-    ; (* Build instructions *)
-      build : command list
+    ; build : command list
     ; run_test : command list
     ; install : command list
     ; remove : command list
-    ; (* Auxiliary data affecting the build *)
-      substs : basename list
+    ; substs : basename list
     ; patches : (basename * filter option) list
     ; build_env : env_update list
     ; features : (OpamVariable.t * filtered_formula * string) list
     ; extra_sources : (basename * URL.t) list
-    ; (* User-facing data used by opam *)
-      messages : (string * filter option) list
+    ; messages : (string * filter option) list
     ; post_messages : (string * filter option) list
     ; depexts : (OpamSysPkg.Set.t * filter) list
     ; libraries : (string * filter option) list
     ; syntax : (string * filter option) list
     ; dev_repo : url option
     ; pin_depends : (package * url) list
-    ; (* Package database details *)
-      maintainer : string list
+    ; maintainer : string list
     ; author : string list
     ; license : string list
     ; tags : string list
     ; homepage : string list
     ; doc : string list
     ; bug_reports : string list
-    ; (* Extension fields (x-foo: "bar") *)
-      extensions : value OpamStd.String.Map.t
-    ; (* Extra sections *)
-      url : URL.t option
+    ; extensions : value OpamStd.String.Map.t
+    ; url : URL.t option
     ; descr : Descr.t option
-    ; (* Names and hashes of the files below files/ *)
-      extra_files : (OpamFilename.Base.t * OpamHash.t) list option
-    ; (* Origin with the extension *)
-      locked : string option
+    ; extra_files : (OpamFilename.Base.t * OpamHash.t) list option
+    ; locked : string option
     ; format_errors : (string * OpamPp.bad_format) list
-    ; (* Deprecated, for compat and proper linting *)
-      ocaml_version : (OpamFormula.relop * string) OpamFormula.formula option
+    ; ocaml_version : (OpamFormula.relop * string) OpamFormula.formula option
     ; os : (bool * string) generic_formula
     ; deprecated_build_test : command list
     ; deprecated_build_doc : command list
@@ -115,7 +101,6 @@ module OPAM : sig
   val empty : t
   val create : package -> t
   val equal : t -> t -> bool
-  val write_to_string : t -> string
   val name : t -> name
   val package : t -> package
   val available : t -> filter
@@ -157,6 +142,5 @@ module OPAM : sig
   val cleanup_depopts : opam_version -> pos:pos -> filtered_formula -> filtered_formula
   val cleanup_conflicts : opam_version -> pos:pos -> filtered_formula -> filtered_formula
   val cleanup_dev_repo : opam_version -> pos:pos -> url -> url
-  val fields : (t, value) OpamFormat.I.fields_def
   val post_parse : filename:string -> t -> t
 end
