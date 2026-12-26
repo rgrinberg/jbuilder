@@ -25,4 +25,5 @@ include struct
   module Process = Process
 end
 
+include Dune_lang.Opam_core
 module OpamUrl = OpamUrl0

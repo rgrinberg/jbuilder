@@ -1,4 +1,7 @@
 open Import
+module OpamFile = Dune_pkg.OpamFile
+module OpamPackage = Dune_pkg.OpamPackage
+module OpamTypes = Dune_pkg.OpamTypes
 
 let get_default_lock_dir_path () = Dune_rules.Lock_dir.default_source_path |> Path.source
 

@@ -1,3 +1,4 @@
+open Dune_lang.Opam_core
 include OpamUrl
 open Stdune
 include Dune_lang.Url

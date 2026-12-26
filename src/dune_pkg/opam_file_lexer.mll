@@ -1,4 +1,5 @@
 {
+open Dune_lang.Opam_core
 module Kind = struct
   type t =
     | Eof

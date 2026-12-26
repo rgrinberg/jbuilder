@@ -1,3 +1,4 @@
+open Dune_lang.Opam_core
 open Stdune
 
 (** Add values for expanding [%{name}] for a package *)

@@ -11,6 +11,9 @@ include struct
   module Pkg_info = Lock_dir.Pkg_info
   module Depexts = Lock_dir.Depexts
   module Dune_dep = Dune_dep
+  module OpamParserTypes = OpamParserTypes
+  module OpamPp = OpamPp
+  module OpamVariable = OpamVariable
 end
 
 module Variable = struct
