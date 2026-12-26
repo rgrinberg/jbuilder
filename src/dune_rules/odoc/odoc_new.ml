@@ -1251,19 +1251,17 @@ let ext_package_mlds (ctx : Context.t) (pkg : Package.Name.t) =
   | Error _ -> []
   | Ok dpkg ->
     let installed = dpkg.files in
-    List.filter_map installed ~f:(function
+    List.concat_map installed ~f:(function
       | Dune_section.Doc, fs ->
         let doc_path = Section.Map.find_exn dpkg.sections Doc in
-        Some
-          (List.filter_map fs ~f:(function
-             | { kind = File; dst } ->
-               let str = Install.Entry.Dst.to_string dst in
-               if String.ends_with ~suffix:".mld" str
-               then Some (Path.relative doc_path str, str)
-               else None
-             | { kind = Directory; dst = _ } -> None))
-      | _ -> None)
-    |> List.concat
+        List.filter_map fs ~f:(function
+          | { kind = File; dst } ->
+            let str = Install.Entry.Dst.to_string dst in
+            if String.ends_with ~suffix:".mld" str
+            then Some (Path.relative doc_path str, str)
+            else None
+          | { kind = Directory; dst = _ } -> None)
+      | _ -> [])
 ;;
 
 let pkg_mlds sctx pkg =
@@ -1492,9 +1490,7 @@ let index_info_of_lib_def =
     in
     let libs =
       let entry_modules =
-        artifacts
-        |> List.filter ~f:Artifact.is_module
-        |> List.filter ~f:Artifact.is_visible
+        List.filter artifacts ~f:(fun a -> Artifact.is_module a && Artifact.is_visible a)
       in
       Lib.Map.singleton lib entry_modules
     in
