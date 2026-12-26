@@ -1,7 +1,7 @@
-open Dune_lang.Opam_core
 open Stdune
 open OpamParserTypes.FullPos
 module Lexer = Opam_file_lexer
+module OpamUrl = Dune_lang.Url
 module Kind = Lexer.Kind
 
 exception Parse_error of OpamParserTypes.FullPos.pos * string

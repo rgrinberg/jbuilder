@@ -1,5 +1,3 @@
-open Dune_lang.Opam_core
-
 val name : Package_name.t
 val version : OpamPackage.Version.t
 val package : OpamPackage.t

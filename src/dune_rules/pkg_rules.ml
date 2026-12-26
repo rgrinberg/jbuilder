@@ -1525,7 +1525,8 @@ module Install_action = struct
             User_error.raise [ message_with_loc; User_error.reason (Pp.verbatim message) ]
         in
         bindings
-        |> List.map ~f:(fun (name, value) -> Package_variable_name.of_opam name, value)
+        |> List.map ~f:(fun (name, value) ->
+          Package_variable_name.of_string (OpamVariable.to_string name), value)
     ;;
 
     (* On Windows, .install files may omit .exe for bin/sbin entries.

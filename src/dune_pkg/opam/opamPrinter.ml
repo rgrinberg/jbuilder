@@ -9,7 +9,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
 open OpamParserTypes
 
 let nopatch v =

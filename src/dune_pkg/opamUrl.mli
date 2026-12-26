@@ -1,19 +1,10 @@
-open Dune_lang.Opam_core
 open Stdune
+include module type of Dune_lang.Url
 
-type t = OpamUrl.t
-
-val equal : t -> t -> bool
-val hash : t -> int
-val to_string : t -> string
-val to_dyn : t -> Dyn.t
-val of_string : string -> t
-val decode_loc : (Stdune.Loc.t * t) Dune_sexp.Decoder.t
 val rev : t -> string option
-val base_url : t -> string
 val is_version_control : t -> bool
 
-(** [is_file t] is true iff [t] is a url beginning with "file://" *)
+(** [is_local t] is true iff [t] is a url beginning with "file://" *)
 val is_local : t -> bool
 
 (* [classify t loc] attempts to classify the url [t] by what sort of object it

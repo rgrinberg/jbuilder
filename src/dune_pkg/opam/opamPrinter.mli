@@ -9,8 +9,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
-
 (** Functions for converting parsed opam files back to strings *)
 
 module FullPos : sig

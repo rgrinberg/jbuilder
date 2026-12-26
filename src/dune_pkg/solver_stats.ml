@@ -22,7 +22,9 @@ module Updater = struct
      | Self | Package _ -> ()
      | Global ->
        let variable_name =
-         OpamVariable.Full.variable variable |> Package_variable_name.of_opam
+         OpamVariable.Full.variable variable
+         |> OpamVariable.to_string
+         |> Package_variable_name.of_string
        in
        expand_variable t variable_name);
     env variable

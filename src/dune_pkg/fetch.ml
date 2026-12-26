@@ -201,7 +201,7 @@ let fetch_curl ~unpack:unpack_flag ~checksum ~target (url : OpamUrl.t) =
       Fiber.return @@ Ok ()
     | true ->
       let archive_driver =
-        Archive_driver.choose_for_filename_default_to_tar (OpamUrl0.to_string url)
+        Archive_driver.choose_for_filename_default_to_tar (OpamUrl.to_string url)
       in
       let+ () =
         Archive_driver.extract
@@ -235,7 +235,7 @@ let fetch_local ~checksum ~target (url, url_loc) =
   | Error _ as e -> Fiber.return e
   | Ok () ->
     let archive_driver =
-      Archive_driver.choose_for_filename_default_to_tar (OpamUrl0.to_string url)
+      Archive_driver.choose_for_filename_default_to_tar (OpamUrl.to_string url)
     in
     let+ () =
       Archive_driver.extract archive_driver ~archive:path ~target ~strip_top_level:true

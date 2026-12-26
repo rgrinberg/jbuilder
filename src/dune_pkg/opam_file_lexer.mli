@@ -1,5 +1,3 @@
-open Dune_lang.Opam_core
-
 module Kind : sig
   type t =
     | Eof

@@ -8,8 +8,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
-
 type t = string
 
 let of_string s = s

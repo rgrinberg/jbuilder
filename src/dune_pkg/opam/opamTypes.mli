@@ -9,8 +9,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
-
 (** Definitions of many types used throughout *)
 
 (** {2 Filenames} *)
@@ -69,7 +67,7 @@ type atom = OpamFormula.atom
 type formula = OpamFormula.t
 type 'a conjunction = 'a OpamFormula.conjunction
 type 'a disjunction = 'a OpamFormula.disjunction
-type url = OpamUrl.t
+type url = Dune_lang.Url.t
 
 (** {2 Variable-based filters} *)
 

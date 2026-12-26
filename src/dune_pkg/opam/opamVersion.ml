@@ -9,13 +9,11 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
-
 type t = string
 
 let to_string x = x
 let of_string x = x
-let compare v w = OpamVersionCompare.compare v w
+let compare v w = Dune_lang.OpamVersionCompare.compare v w
 let current = of_string "2.2.0"
 
 let nopatch v =

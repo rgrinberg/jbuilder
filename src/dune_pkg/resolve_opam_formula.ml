@@ -166,7 +166,9 @@ let override_post post_value env var =
   match OpamVariable.Full.scope var with
   | Global
     when Package_variable_name.equal
-           (Package_variable_name.of_opam @@ OpamVariable.Full.variable var)
+           (OpamVariable.Full.variable var
+            |> OpamVariable.to_string
+            |> Package_variable_name.of_string)
            Package_variable_name.post -> Option.map post_value ~f:(fun b -> OpamTypes.B b)
   | _ -> env var
 ;;

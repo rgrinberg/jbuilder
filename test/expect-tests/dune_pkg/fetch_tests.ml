@@ -3,7 +3,7 @@ module Checksum = Dune_pkg.Checksum
 module Rev_store = Dune_pkg.Rev_store
 module Fetch = Dune_pkg.Fetch
 module OpamHash = Dune_pkg.OpamHash
-module OpamUrl = Dune_lang.Opam_core.OpamUrl
+module OpamUrl = Dune_pkg.OpamUrl
 
 let plaintext_md = "tar-inputs/plaintext.md"
 let () = Dune_tests_common.init ()
