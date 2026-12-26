@@ -19,7 +19,6 @@
       in [OpamFile.OPAM.format_errors] (and valid fields are preserved) just as
       in [OpamPp], but the exact error wording/order in [format_errors] and the
       private [URL.errors] field may differ. *)
-open Dune_lang.Opam_core
 
 exception Parse_error of OpamParserTypes.FullPos.pos * string
 

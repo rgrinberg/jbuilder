@@ -9,7 +9,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
 open OpamParserTypes.FullPos
 open OpamTypes
 open OpamTypesBase
@@ -328,7 +327,7 @@ module OPAM = struct
   let cleanup_dev_repo opam_version ~pos:_ dev_repo =
     if opam_version == format_version || OpamVersion.compare opam_version v_1_3 >= 0
     then dev_repo
-    else OpamUrl.parse ~handle_suffix:true (OpamUrl.to_string dev_repo)
+    else Dune_lang.Url.parse ~handle_suffix:true (Dune_lang.Url.to_string dev_repo)
   ;;
 
   let flags_of_tags ~init tags =

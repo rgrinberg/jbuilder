@@ -9,8 +9,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
-
 (** Typed filename manipulation: [Base], [Dir], [SubPath], and [t] *)
 
 module Base : sig

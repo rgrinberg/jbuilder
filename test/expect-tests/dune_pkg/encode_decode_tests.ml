@@ -10,7 +10,7 @@ module Rev_store = Dune_pkg.Rev_store
 module Package_version = Dune_pkg.Package_version
 module Source = Dune_pkg.Source
 module Package_name = Dune_lang.Package_name
-module OpamUrl = Dune_lang.Opam_core.OpamUrl
+module OpamUrl = Dune_pkg.OpamUrl
 
 module Update = struct
   open Dyn

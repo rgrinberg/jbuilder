@@ -1,4 +1,3 @@
-open Dune_lang.Opam_core
 open Stdune
 
 type t = Dune_lang.Package_version.t

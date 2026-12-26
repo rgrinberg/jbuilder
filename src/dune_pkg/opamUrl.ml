@@ -1,50 +1,7 @@
-open Dune_lang.Opam_core
-include OpamUrl
 open Stdune
 include Dune_lang.Url
 
 let rev t = t.hash
-
-let backend_repr =
-  Repr.variant
-    "opam-url-backend"
-    [ Repr.case0 "http" ~test:(function
-        | `http -> true
-        | _ -> false)
-    ; Repr.case0 "rsync" ~test:(function
-        | `rsync -> true
-        | _ -> false)
-    ; Repr.case0 "git" ~test:(function
-        | `git -> true
-        | _ -> false)
-    ; Repr.case0 "hg" ~test:(function
-        | `hg -> true
-        | _ -> false)
-    ; Repr.case0 "darcs" ~test:(function
-        | `darcs -> true
-        | _ -> false)
-    ]
-;;
-
-let repr =
-  Repr.record
-    "opam-url"
-    [ Repr.field "transport" Repr.string ~get:(fun (t : t) -> t.transport)
-    ; Repr.field "path" Repr.string ~get:(fun (t : t) -> t.path)
-    ; Repr.field "hash" (Repr.option Repr.string) ~get:(fun (t : t) -> t.hash)
-    ; Repr.field "backend" backend_repr ~get:(fun (t : t) -> t.backend)
-    ]
-;;
-
-include (
-  Repr.Poly (struct
-    type nonrec t = t
-
-    let repr = repr
-  end) :
-  sig
-    val hash : t -> int
-  end)
 
 let is_version_control t =
   match t.backend with
@@ -64,13 +21,12 @@ let classify url loc =
     User_error.raise
       ~loc
       ~hints:[ Pp.text "Specify either a file path or git repo via SSH/HTTPS" ]
-      [ Pp.textf "Could not determine location of repository %s" @@ OpamUrl.to_string url
-      ]
+      [ Pp.textf "Could not determine location of repository %s" @@ to_string url ]
 ;;
 
 include Comparable.Make (Dune_lang.Url)
 
-let remote t ~loc rev_store = Rev_store.remote rev_store ~loc ~url:(OpamUrl.base_url t)
+let remote t ~loc rev_store = Rev_store.remote rev_store ~loc ~url:(base_url t)
 
 type resolve =
   | Resolved of Rev_store.Object.resolved

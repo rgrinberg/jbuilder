@@ -1,4 +1,3 @@
-open Dune_lang.Opam_core
 open Stdune
 
 let name = Package_name.of_string "dune"

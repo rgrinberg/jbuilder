@@ -9,6 +9,8 @@
 (*                                                                        *)
 (**************************************************************************)
 
+module OpamVersionCompare = Dune_lang.OpamVersionCompare
+
 module Version = struct
   type version_style =
     | Triple (* E.g "1.2.3" *)

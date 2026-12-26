@@ -34,7 +34,7 @@ type pfxop =
   ]
 
 (** Environment variable update operators *)
-type env_update_op =
+type env_update_op = Dune_lang.Action.Env_update.Op.t =
   | Eq (** [=] *)
   | PlusEq (** [+=] *)
   | EqPlus (** [=+] *)

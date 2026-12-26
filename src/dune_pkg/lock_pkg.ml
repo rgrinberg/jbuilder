@@ -4,7 +4,11 @@ let add_self_to_filter_env package env variable =
   match OpamVariable.Full.scope variable with
   | Self | Package _ -> env variable
   | Global ->
-    let var_name = Package_variable_name.of_opam (OpamVariable.Full.variable variable) in
+    let var_name =
+      OpamVariable.Full.variable variable
+      |> OpamVariable.to_string
+      |> Package_variable_name.of_string
+    in
     if Package_variable_name.(equal var_name name)
     then Some (OpamVariable.S (OpamPackage.Name.to_string (OpamPackage.name package)))
     else if Package_variable_name.(equal var_name version)

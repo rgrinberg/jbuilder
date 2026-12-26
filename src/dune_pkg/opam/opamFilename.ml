@@ -9,8 +9,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
-
 let forward_to_back =
   if Sys.win32
   then

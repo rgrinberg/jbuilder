@@ -9,8 +9,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
-
 (** Helper functions on the base types (from [OpamTypes]) *)
 
 open OpamParserTypes.FullPos

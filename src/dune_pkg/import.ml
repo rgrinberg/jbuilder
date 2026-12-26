@@ -24,6 +24,3 @@ include struct
   open Dune_engine
   module Process = Process
 end
-
-include Dune_lang.Opam_core
-module OpamUrl = OpamUrl0

@@ -9,11 +9,11 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open Dune_lang.Opam_core
 open OpamTypes
 open OpamTypesBase
 open OpamStd.Op
 module OpamPrinter = OpamPrinter.FullPos
+module OpamVersionCompare = Dune_lang.OpamVersionCompare
 
 type env = full_variable -> variable_contents option
 type fident = name option list * variable * (string * string) option

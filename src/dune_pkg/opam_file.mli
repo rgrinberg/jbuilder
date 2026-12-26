@@ -1,5 +1,4 @@
 (** Parsing and interpretation of opam files *)
-open Dune_lang.Opam_core
 
 open Stdune
 

@@ -39,7 +39,11 @@ let expand_interpolations_line_wise lines env write =
 ;;
 
 let package_variable self full_variable =
-  let name = OpamVariable.Full.variable full_variable |> Package_variable_name.of_opam in
+  let name =
+    OpamVariable.Full.variable full_variable
+    |> OpamVariable.to_string
+    |> Package_variable_name.of_string
+  in
   match OpamVariable.Full.scope full_variable with
   | Global ->
     if Package_variable_name.equal Package_variable_name.name name

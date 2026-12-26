@@ -234,7 +234,8 @@ module Variables = struct
     | Self | Package _ -> None
     | Global ->
       OpamVariable.Full.variable variable
-      |> Package_variable_name.of_opam
+      |> OpamVariable.to_string
+      |> Package_variable_name.of_string
       |> get t
       |> Option.map ~f:Variable_value.to_opam_variable_contents
   ;;
@@ -363,7 +364,9 @@ let to_env ~local { variables; qualifiers } variable =
      | Self | Package _ -> None
      | Global ->
        let variable_name =
-         OpamVariable.Full.variable variable |> Package_variable_name.of_opam
+         OpamVariable.Full.variable variable
+         |> OpamVariable.to_string
+         |> Package_variable_name.of_string
        in
        let value =
          if Package_variable_name.equal variable_name Package_variable_name.with_test
