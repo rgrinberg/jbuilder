@@ -9,6 +9,19 @@ module Plugin =
 
 module Request = Plugin.Request
 
+let s = Sexp.atom_or_quoted_string
+let form name args = Sexp.List (Sexp.atom name :: args)
+let error ~loc fmt = Printf.ksprintf (Dune_rules_plugin.error ~loc) fmt
+
+let dir_files req =
+  let open Query.O in
+  let+ dir_contents = Query.read_dir (Request.dir req) in
+  match dir_contents with
+  | None -> []
+  | Some { Query.Dir_contents.files; sub_dirs = _ } ->
+    List.map files ~f:Path.Filename.to_string
+;;
+
 let bash_n_fields =
   Sexp.parse_many
     {|
@@ -26,39 +39,25 @@ let shellcheck_fields =
 |}
 ;;
 
-let dir_files req =
-  let open Query.O in
-  let+ dir_contents = Query.read_dir (Request.dir req) in
-  match dir_contents with
-  | None -> []
-  | Some { Query.Dir_contents.files; sub_dirs = _ } ->
-    List.map files ~f:Path.Filename.to_string
-;;
-
 let check_sh req =
   let open Fiber.O in
   let+ files = Request.query req (dir_files req) in
   let scripts =
     List.filter_map files ~f:(fun file ->
-      if String.ends_with ~suffix:".sh" file
-      then Some (Sexp.atom_or_quoted_string file)
-      else None)
+      if String.ends_with ~suffix:".sh" file then Some (s file) else None)
   in
   match scripts with
   | [] ->
-    Dune_rules_plugin.error
+    error
       ~loc:(Request.loc req)
-      (sprintf "No .sh scripts found in %s" (Path.to_string (Request.dir req)))
+      "No .sh scripts found in %s"
+      (Path.to_string (Request.dir req))
   | _ :: _ ->
-    let open Sexp in
     let bash_rules =
       List.map scripts ~f:(fun script ->
-        list (atom "rule" :: list [ atom "deps"; script ] :: bash_n_fields))
+        form "rule" (form "deps" [ script ] :: bash_n_fields))
     in
-    let shellcheck_rule =
-      list (atom "rule" :: list (atom "deps" :: scripts) :: shellcheck_fields)
-    in
-    bash_rules @ [ shellcheck_rule ]
+    bash_rules @ [ form "rule" (form "deps" scripts :: shellcheck_fields) ]
 ;;
 
 let rec is_non_runtime_dep = function
@@ -78,21 +77,19 @@ let parse_dune_project contents =
   Sexp.parse_many contents
   |> List.filter_map ~f:(function
     | Sexp.List (Sexp.Atom (A "package") :: fields) ->
-      let name =
-        List.find_map fields ~f:(function
-          | Sexp.List
-              [ Sexp.Atom (A "name"); (Sexp.Atom (A pkg) | Sexp.Quoted_string pkg) ] ->
-            Some pkg
-          | _ -> None)
-      in
-      let deps =
-        List.find_map fields ~f:(function
-          | Sexp.List (Sexp.Atom (A "depends") :: deps) ->
-            Some (List.filter_map deps ~f:parse_dep)
-          | _ -> None)
-        |> Option.value ~default:[]
-      in
-      Option.map name ~f:(fun name -> name, deps)
+      List.find_map fields ~f:(function
+        | Sexp.List [ Sexp.Atom (A "name"); (Sexp.Atom (A pkg) | Sexp.Quoted_string pkg) ]
+          -> Some pkg
+        | _ -> None)
+      |> Option.map ~f:(fun name ->
+        let deps =
+          List.find_map fields ~f:(function
+            | Sexp.List (Sexp.Atom (A "depends") :: deps) ->
+              Some (List.filter_map deps ~f:parse_dep)
+            | _ -> None)
+          |> Option.value ~default:[]
+        in
+        name, deps)
     | _ -> None)
   |> String.Map.of_list_reduce ~f:( @ )
 ;;
@@ -102,10 +99,7 @@ let read_dune_project req ~root =
   let dune_project = Path.relative_exn root "dune-project" in
   let+ contents = Request.query req (Query.file_contents dune_project) in
   match contents with
-  | None ->
-    Dune_rules_plugin.error
-      ~loc:(Request.loc req)
-      (sprintf "Missing %s" (Path.to_string dune_project))
+  | None -> error ~loc:(Request.loc req) "Missing %s" (Path.to_string dune_project)
   | Some contents -> parse_dune_project contents
 ;;
 
@@ -121,54 +115,40 @@ let opam_templates req ~from =
   in
   let existing_files = String.Set.of_list files in
   let+ packages = read_dune_project req ~root in
-  let open Sexp in
+  let from = s from in
   String.Map.to_list_filter_map packages ~f:(fun pkg _deps ->
     let target = pkg ^ ".opam.template" in
     if String.Set.mem existing_files target
     then None
-    else
-      Some
-        (list
-           [ atom "rule"
-           ; list
-               [ atom "copy"; atom_or_quoted_string from; atom_or_quoted_string target ]
-           ]))
+    else Some (form "rule" [ form "copy" [ from; s target ] ]))
 ;;
 
 let github_workflows entries =
-  let open Sexp in
   List.concat_map entries ~f:(fun (target, input, extra_args) ->
-    let gen = target ^ ".gen" in
-    let cmd =
-      atom "run"
-      :: atom "../../ci/update_version.exe"
-      :: (List.map extra_args ~f:atom_or_quoted_string @ [ atom_or_quoted_string input ])
+    let input_s = s input in
+    let gen_s = s (target ^ ".gen") in
+    let run =
+      form
+        "run"
+        (s "../../ci/update_version.exe" :: (List.map extra_args ~f:s @ [ input_s ]))
     in
-    [ list
-        [ atom "rule"
-        ; list [ atom "deps"; atom_or_quoted_string input ]
-        ; list [ atom "target"; atom_or_quoted_string gen ]
-        ; list [ atom "action"; list [ atom "with-stdout-to"; var "target"; list cmd ] ]
+    [ form
+        "rule"
+        [ form "deps" [ input_s ]
+        ; form "target" [ gen_s ]
+        ; form "action" [ form "with-stdout-to" [ Sexp.var "target"; run ] ]
         ]
-    ; list
-        [ atom "rule"
-        ; list [ atom "alias"; atom "runtest" ]
-        ; list
-            [ atom "action"
-            ; list
-                [ atom "diff"; atom_or_quoted_string target; atom_or_quoted_string gen ]
-            ]
+    ; form
+        "rule"
+        [ form "alias" [ s "runtest" ]
+        ; form "action" [ form "diff" [ s target; gen_s ] ]
         ]
     ])
 ;;
 
 let empty_mli modules =
-  let open Sexp in
   List.map modules ~f:(fun m ->
-    list
-      [ atom "rule"
-      ; list [ atom "write-file"; atom_or_quoted_string (m ^ ".mli"); quoted "" ]
-      ])
+    form "rule" [ form "write-file" [ s (m ^ ".mli"); Sexp.quoted "" ] ])
 ;;
 
 let transitive_packages workspace_deps pkgs =
@@ -185,29 +165,27 @@ let transitive_packages workspace_deps pkgs =
   List.fold_left pkgs ~init:String.Set.empty ~f:visit
 ;;
 
-let cram_packages req ~applies_to ~extra_deps ~packages =
+let cram_packages req ~applies_to ~packages =
   let open Fiber.O in
   let* root = Request.query req Query.project_root in
   let+ workspace_deps = read_dune_project req ~root in
-  List.iter packages ~f:(fun pkg ->
-    if not (String.Map.mem workspace_deps pkg)
-    then
-      Dune_rules_plugin.error
-        ~loc:(Request.loc req)
-        (sprintf "Unknown workspace package %S in cram-packages" pkg));
-  let open Sexp in
+  let packages =
+    List.map packages ~f:(fun (loc, pkg) ->
+      if not (String.Map.mem workspace_deps pkg)
+      then error ~loc "Unknown workspace package %S in cram-packages" pkg;
+      pkg)
+  in
   let pkg_deps =
     transitive_packages workspace_deps packages
-    |> String.Set.to_list_map ~f:(fun pkg ->
-      list [ atom "package"; atom_or_quoted_string pkg ])
+    |> String.Set.to_list_map ~f:(fun pkg -> form "package" [ s pkg ])
   in
-  let deps = list (atom "deps" :: (extra_deps @ pkg_deps)) in
+  let deps = form "deps" pkg_deps in
   let fields =
     match applies_to with
     | None -> [ deps ]
-    | Some items -> [ list (atom "applies_to" :: items); deps ]
+    | Some items -> [ form "applies_to" (List.map items ~f:s); deps ]
   in
-  [ list (atom "cram" :: fields) ]
+  [ form "cram" fields ]
 ;;
 
 let cram_windows_fields =
@@ -219,60 +197,65 @@ let cram_windows_fields =
 ;;
 
 let cram_windows tests =
-  let open Sexp in
-  [ list
-      (atom "cram"
-       :: list (atom "applies_to" :: List.map tests ~f:atom)
-       :: cram_windows_fields)
-  ]
+  [ form "cram" (form "applies_to" (List.map tests ~f:s) :: cram_windows_fields) ]
 ;;
 
-let cram_c_library req ~name ~source ~header ~macos_rpath =
+let compile_c_cmd = Sexp.parse_many "%{cc} -c -fPIC -o %{target} %{c}"
+let archive_c_cmd = Sexp.parse_many "ar rcs %{target} %{deps}"
+let shared_c_prefix = Sexp.parse_many "%{cc} -shared -o %{target}"
+
+let cram_c_library req ~name =
   let open Fiber.O in
-  let+ is_macos =
-    if macos_rpath
-    then
-      let+ system = Request.query req (Query.ocaml_config "system") in
-      Option.equal String.equal system (Some "macosx")
-    else Fiber.return false
+  let+ files, system =
+    Request.query
+      req
+      (let open Query.O in
+       let+ files = dir_files req
+       and+ system = Query.ocaml_config "system" in
+       files, system)
   in
-  let open Sexp in
+  let unique_file suffix =
+    match List.filter files ~f:(String.ends_with ~suffix) with
+    | [ file ] -> file
+    | [] ->
+      error
+        ~loc:(Request.loc req)
+        "No *%s file found in %s"
+        suffix
+        (Path.to_string (Request.dir req))
+    | _ :: _ :: _ ->
+      error
+        ~loc:(Request.loc req)
+        "Multiple *%s files found in %s"
+        suffix
+        (Path.to_string (Request.dir req))
+  in
+  let source = unique_file ".c" in
+  let header = unique_file ".h" in
   let obj = Stdlib.Filename.remove_extension source ^ ".o" in
+  let obj_s = s obj in
   let lib_a = sprintf "lib%s.a" name in
   let lib_so = sprintf "lib%s.so" name in
   let rule ~deps ~target action =
-    list
-      [ atom "rule"
-      ; list (atom "deps" :: deps)
-      ; list [ atom "target"; atom_or_quoted_string target ]
-      ; list [ atom "action"; list (atom "run" :: action) ]
+    form
+      "rule"
+      [ form "deps" deps
+      ; form "target" [ s target ]
+      ; form "action" [ form "run" action ]
       ]
   in
-  let compile =
-    rule
-      ~deps:
-        [ list [ atom ":c"; atom_or_quoted_string source ]; atom_or_quoted_string header ]
-      ~target:obj
-      [ var "cc"; atom "-c"; atom "-fPIC"; atom "-o"; var "target"; var "c" ]
+  (* On macOS, a shared library linked without -install_name records its output
+     path (e.g. "./libexample.so") as its install name; use @rpath so dlopen
+     consults consumers' rpath instead of failing to load. *)
+  let rpath =
+    if Option.equal String.equal system (Some "macosx")
+    then [ s (sprintf "-Wl,-install_name,@rpath/%s" lib_so) ]
+    else []
   in
-  let archive =
-    rule
-      ~deps:[ atom_or_quoted_string obj ]
-      ~target:lib_a
-      [ atom "ar"; atom "rcs"; var "target"; var "deps" ]
-  in
-  let shared =
-    let extra_args =
-      if is_macos
-      then [ atom_or_quoted_string (sprintf "-Wl,-install_name,@rpath/%s" lib_so) ]
-      else []
-    in
-    rule
-      ~deps:[ atom_or_quoted_string obj ]
-      ~target:lib_so
-      ([ var "cc"; atom "-shared"; atom "-o"; var "target" ] @ extra_args @ [ var "deps" ])
-  in
-  [ compile; archive; shared ]
+  [ rule ~deps:[ form ":c" [ s source ]; s header ] ~target:obj compile_c_cmd
+  ; rule ~deps:[ obj_s ] ~target:lib_a archive_c_cmd
+  ; rule ~deps:[ obj_s ] ~target:lib_so (shared_c_prefix @ rpath @ [ Sexp.var "deps" ])
+  ]
 ;;
 
 let bench_mains req =
@@ -286,88 +269,72 @@ let bench_mains req =
   in
   match prefixes with
   | [] ->
-    Dune_rules_plugin.error
+    error
       ~loc:(Request.loc req)
-      (sprintf "No *_bench_main.ml files found in %s" (Path.to_string (Request.dir req)))
+      "No *_bench_main.ml files found in %s"
+      (Path.to_string (Request.dir req))
   | _ :: _ ->
-    let open Sexp in
     List.map prefixes ~f:(fun prefix ->
       let lib = prefix ^ "_bench" in
       let name = lib ^ "_main" in
-      list
-        [ atom "executable"
-        ; list [ atom "name"; atom name ]
-        ; list [ atom "allow_overlapping_dependencies" ]
-        ; list [ atom "modules"; atom name ]
-        ; list [ atom "libraries"; atom lib; atom "core_bench.inline_benchmarks" ]
+      form
+        "executable"
+        [ form "name" [ s name ]
+        ; form "allow_overlapping_dependencies" []
+        ; form "modules" [ s name ]
+        ; form "libraries" [ s lib; s "core_bench.inline_benchmarks" ]
         ])
-;;
-
-let decode_raw_list =
-  let open Sexp.Decoder in
-  repeat1 raw >>| Nonempty_list.to_list_map ~f:Sexp.Ast.remove_locs
 ;;
 
 module Command = struct
   type t =
     | Check_sh
-    | Opam_templates of { from : string }
+    | Opam_templates of string
     | Github_workflows of (string * string * string list) list
     | Empty_mli of string list
     | Cram_packages of
-        { applies_to : Sexp.t list option
-        ; extra_deps : Sexp.t list
-        ; packages : string list
+        { applies_to : string list option
+        ; packages : (Dune_rules_plugin.Loc.t * string) list
         }
     | Cram_windows of string list
-    | Cram_c_library of
-        { name : string
-        ; source : string
-        ; header : string
-        ; macos_rpath : bool
-        }
+    | Cram_c_library of string
     | Bench_mains
 end
 
 let decode_command =
   let open Sexp.Decoder in
+  let repeat1_list p = repeat1 p >>| Nonempty_list.to_list in
+  let strings = repeat1_list string in
   let* cmd =
     enum
       [ "check-sh", return Command.Check_sh
       ; ( "opam-templates"
-        , fields
-            (let+ from = field "from" string in
-             Command.Opam_templates { from }) )
+        , let+ from = string in
+          Command.Opam_templates from )
       ; ( "github-workflows"
         , let+ entries =
-            repeat1
+            repeat1_list
               (enter
                  (let+ target = string
                   and+ input = string
                   and+ extra_args = repeat string in
                   target, input, extra_args))
           in
-          Command.Github_workflows (Nonempty_list.to_list entries) )
+          Command.Github_workflows entries )
       ; ( "empty-mli"
-        , let+ modules = repeat1 string in
-          Command.Empty_mli (Nonempty_list.to_list modules) )
+        , let+ modules = strings in
+          Command.Empty_mli modules )
       ; ( "cram-packages"
         , fields
-            (let+ applies_to = field_o "applies_to" decode_raw_list
-             and+ extra_deps = field ~default:[] "deps" decode_raw_list
-             and+ packages = field "packages" (repeat1 string) in
-             Command.Cram_packages
-               { applies_to; extra_deps; packages = Nonempty_list.to_list packages }) )
+            (let+ applies_to = field_o "applies_to" strings
+             and+ packages = field "packages" (repeat1_list (located string)) in
+             Command.Cram_packages { applies_to; packages }) )
       ; ( "cram-windows"
-        , let+ tests = repeat1 string in
-          Command.Cram_windows (Nonempty_list.to_list tests) )
+        , let+ tests = strings in
+          Command.Cram_windows tests )
       ; ( "cram-c-library"
-        , fields
-            (let+ name = field "name" string
-             and+ source = field "source" string
-             and+ header = field "header" string
-             and+ macos_rpath = field_b "macos_rpath" in
-             Command.Cram_c_library { name; source; header; macos_rpath }) )
+        , let+ name = string in
+          Command.Cram_c_library name )
       ; "bench-mains", return Command.Bench_mains
       ]
   in
@@ -377,14 +344,12 @@ let decode_command =
 let rules req =
   match Request.decode decode_command req with
   | Command.Check_sh -> check_sh req
-  | Opam_templates { from } -> opam_templates req ~from
+  | Opam_templates from -> opam_templates req ~from
   | Github_workflows entries -> Fiber.return (github_workflows entries)
   | Empty_mli modules -> Fiber.return (empty_mli modules)
-  | Cram_packages { applies_to; extra_deps; packages } ->
-    cram_packages req ~applies_to ~extra_deps ~packages
+  | Cram_packages { applies_to; packages } -> cram_packages req ~applies_to ~packages
   | Cram_windows tests -> Fiber.return (cram_windows tests)
-  | Cram_c_library { name; source; header; macos_rpath } ->
-    cram_c_library req ~name ~source ~header ~macos_rpath
+  | Cram_c_library name -> cram_c_library req ~name
   | Bench_mains -> bench_mains req
 ;;
 
@@ -410,8 +375,6 @@ let () =
       in
       Plugin.run conn ~f:rules)
   with
-  | Dune_scheduler.Shutdown.E Requested -> ()
   | Dune_scheduler.Shutdown.E (Signal _) -> exit 130
-  | Dune_scheduler.Shutdown.E (Failure | Timeout)
-  | Dune_util.Report_error.Already_reported -> exit 1
+  | Dune_scheduler.Shutdown.E _ | Dune_util.Report_error.Already_reported -> exit 1
 ;;
