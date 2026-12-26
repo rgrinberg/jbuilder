@@ -20,10 +20,10 @@ type subpath = OpamFilename.SubPath.t
 
 (** {2 Packages} *)
 
-type package = OpamPackage.t = private {
-  name: OpamPackage.Name.t;
-  version: OpamPackage.Version.t;
-}
+type package = OpamPackage.t = private
+  { name : OpamPackage.Name.t
+  ; version : OpamPackage.Version.t
+  }
 
 type package_set = OpamPackage.Set.t
 type 'a package_map = 'a OpamPackage.Map.t
@@ -67,7 +67,6 @@ type atom = OpamFormula.atom
 type formula = OpamFormula.t
 type 'a conjunction = 'a OpamFormula.conjunction
 type 'a disjunction = 'a OpamFormula.disjunction
-
 type url = OpamUrl.t
 
 (** {2 Variable-based filters} *)
@@ -90,9 +89,7 @@ type 'a filter_or_constraint =
   | Constraint of (relop * 'a)
 
 type condition = filter filter_or_constraint generic_formula
-
-type filtered_formula =
-  (name * condition) OpamFormula.formula
+type filtered_formula = (name * condition) OpamFormula.formula
 
 (** {2 Generic command-line definitions with filters} *)
 

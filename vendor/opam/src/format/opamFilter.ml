@@ -11,7 +11,6 @@
 open OpamTypes
 open OpamTypesBase
 open OpamStd.Op
-
 module OpamPrinter = OpamPrinter.FullPos
 
 type env = full_variable -> variable_contents option
@@ -23,51 +22,57 @@ let to_string ?custom t =
     | None -> None
     | Some f -> f ~context ~paren t
   in
-  let rec aux ?(context=`Or) t =
-    let paren ?(cond=false) f =
-      if cond then Printf.sprintf "(%s)" f else f
-    in
+  let rec aux ?(context = `Or) t =
+    let paren ?(cond = false) f = if cond then Printf.sprintf "(%s)" f else f in
     match custom ~context ~paren t with
     | Some str -> str
     | None ->
-      match t with
-      | FBool b    -> string_of_bool b
-      | FString s  -> Printf.sprintf "%S" s
-      | FIdent (pkgs,var,converter) ->
-        OpamStd.List.concat_map "+"
-          (function None -> "_" | Some p -> OpamPackage.Name.to_string p) pkgs
-        ^ (if pkgs <> [] then ":" else "")
-        ^ OpamVariable.to_string var
-        ^ (match converter with
-            | Some (it,ifu) -> "?"^it^":"^ifu
-            | None -> "")
-      | FOp(e,s,f) ->
-        paren ~cond:(context <> `Or && context <> `And)
-          (Printf.sprintf "%s %s %s"
-             (aux ~context:`Relop e)
-             (OpamPrinter.relop_kind s)
-             (aux ~context:`Relop f))
-      | FAnd (e,f) ->
-        paren ~cond:(context <> `Or && context <> `And)
-          (Printf.sprintf "%s & %s" (aux ~context:`And e) (aux ~context:`And f))
-      | FOr (e,f)  ->
-        paren ~cond:(context <> `Or)
-          (Printf.sprintf "%s | %s" (aux e) (aux f))
-      | FNot e     ->
-        paren ~cond:(context = `Relop)
-          (Printf.sprintf "!%s" (aux ~context:`Not e))
-      | FDefined e ->
-        paren ~cond:(context = `Relop)
-          (Printf.sprintf "?%s" (aux ~context:`Defined e))
-      | FUndef f -> Printf.sprintf "#undefined(%s)" (aux f)
+      (match t with
+       | FBool b -> string_of_bool b
+       | FString s -> Printf.sprintf "%S" s
+       | FIdent (pkgs, var, converter) ->
+         OpamStd.List.concat_map
+           "+"
+           (function
+             | None -> "_"
+             | Some p -> OpamPackage.Name.to_string p)
+           pkgs
+         ^ (if pkgs <> [] then ":" else "")
+         ^ OpamVariable.to_string var
+         ^
+           (match converter with
+           | Some (it, ifu) -> "?" ^ it ^ ":" ^ ifu
+           | None -> "")
+       | FOp (e, s, f) ->
+         paren
+           ~cond:(context <> `Or && context <> `And)
+           (Printf.sprintf
+              "%s %s %s"
+              (aux ~context:`Relop e)
+              (OpamPrinter.relop_kind s)
+              (aux ~context:`Relop f))
+       | FAnd (e, f) ->
+         paren
+           ~cond:(context <> `Or && context <> `And)
+           (Printf.sprintf "%s & %s" (aux ~context:`And e) (aux ~context:`And f))
+       | FOr (e, f) ->
+         paren ~cond:(context <> `Or) (Printf.sprintf "%s | %s" (aux e) (aux f))
+       | FNot e ->
+         paren ~cond:(context = `Relop) (Printf.sprintf "!%s" (aux ~context:`Not e))
+       | FDefined e ->
+         paren ~cond:(context = `Relop) (Printf.sprintf "?%s" (aux ~context:`Defined e))
+       | FUndef f -> Printf.sprintf "#undefined(%s)" (aux f))
   in
   aux t
+;;
 
-let rec fold_down_left f acc filter = match filter with
-  | FOp(l,_,r) | FAnd(l,r) | FOr(l,r) ->
+let rec fold_down_left f acc filter =
+  match filter with
+  | FOp (l, _, r) | FAnd (l, r) | FOr (l, r) ->
     fold_down_left f (fold_down_left f (f acc filter) l) r
-  | FNot(x) -> fold_down_left f (f acc filter) x
+  | FNot x -> fold_down_left f (f acc filter) x
   | x -> f acc x
+;;
 
 let rec map_up f = function
   | FOp (l, op, r) -> f (FOp (map_up f l, op, map_up f r))
@@ -76,30 +81,31 @@ let rec map_up f = function
   | FNot x -> f (FNot (map_up f x))
   | FUndef x -> f (FUndef (map_up f x))
   | (FBool _ | FString _ | FIdent _ | FDefined _) as flt -> f flt
+;;
 
 let string_interp_regex =
   let open Re in
   let notclose =
-    rep (alt [
-        diff notnl (set "}");
-        seq [char '}'; alt [diff notnl (set "%"); stop] ]
-      ])
+    rep
+      (alt [ diff notnl (set "}"); seq [ char '}'; alt [ diff notnl (set "%"); stop ] ] ])
   in
-  compile (alt [
-      str "%%";
-      seq [str "%{"; group (greedy notclose); opt (group (str "}%"))];
-    ])
+  compile
+    (alt [ str "%%"; seq [ str "%{"; group (greedy notclose); opt (group (str "}%")) ] ])
+;;
 
 let escape_value =
   let rex = Re.(compile @@ set "\\\"") in
-  Re.Pcre.substitute ~rex ~subst:(fun s -> "\\"^s)
+  Re.Pcre.substitute ~rex ~subst:(fun s -> "\\" ^ s)
+;;
 
-let escape_expansions =
-  Re.replace_string Re.(compile @@ char '%') ~by:"%%"
+let escape_expansions = Re.replace_string Re.(compile @@ char '%') ~by:"%%"
 
-let escape_strings = map_up @@ function
+let escape_strings =
+  map_up
+  @@ function
   | FString s -> FString (escape_expansions s)
   | flt -> flt
+;;
 
 let value_string ?default = function
   | FBool b -> string_of_bool b
@@ -107,8 +113,9 @@ let value_string ?default = function
   | FUndef f ->
     (match default with
      | Some d -> d
-     | None -> failwith ("Undefined string filter value: "^to_string f))
-  | e -> raise (Invalid_argument ("value_string: "^to_string e))
+     | None -> failwith ("Undefined string filter value: " ^ to_string f))
+  | e -> raise (Invalid_argument ("value_string: " ^ to_string e))
+;;
 
 let value_bool ?default = function
   | FBool b -> b
@@ -117,55 +124,63 @@ let value_bool ?default = function
   | FUndef f ->
     (match default with
      | Some d -> d
-     | None -> failwith ("Undefined boolean filter value: "^to_string f))
+     | None -> failwith ("Undefined boolean filter value: " ^ to_string f))
   | e ->
     (match default with
      | Some d -> d
-     | None -> raise (Invalid_argument ("value_bool: "^to_string e)))
+     | None -> raise (Invalid_argument ("value_bool: " ^ to_string e)))
+;;
 
-let desugar_fident ((packages,var,converter) as fident) =
+let desugar_fident ((packages, var, converter) as fident) =
   let enable = OpamVariable.of_string "enable" in
-  if packages <> [] && var = enable && converter = None then
-    packages, OpamVariable.of_string "installed", Some ("enable","disable")
+  if packages <> [] && var = enable && converter = None
+  then packages, OpamVariable.of_string "installed", Some ("enable", "disable")
   else fident
+;;
 
-let resolve_ident_raw ?(no_undef_expand=false) env fident =
+let resolve_ident_raw ?(no_undef_expand = false) env fident =
   let open OpamStd.Option.Op in
-  let packages,var,converter = desugar_fident fident in
+  let packages, var, converter = desugar_fident fident in
   let bool_of_value = function
     | B b -> Some b
-    | S s | L [s] ->
-      (try Some (bool_of_string s) with Invalid_argument _ -> None)
+    | S s | L [ s ] ->
+      (try Some (bool_of_string s) with
+       | Invalid_argument _ -> None)
     | L _ -> None
   in
   let resolve name =
-    let var = match name with
+    let var =
+      match name with
       | Some n -> OpamVariable.Full.create n var
       | None -> OpamVariable.Full.self var
     in
     env var
   in
-  let value_opt : variable_contents option = match packages with
-  | [] -> env (OpamVariable.Full.global var)
-  | [name] -> resolve name
-  | names ->
-    List.fold_left (fun acc name ->
-        if acc = Some false then acc else
-        match resolve name with
-        | Some (B true) -> acc
-        | v -> v >>= bool_of_value)
-      (Some true) names
-    >>| fun b -> B b
+  let value_opt : variable_contents option =
+    match packages with
+    | [] -> env (OpamVariable.Full.global var)
+    | [ name ] -> resolve name
+    | names ->
+      List.fold_left
+        (fun acc name ->
+           if acc = Some false
+           then acc
+           else (
+             match resolve name with
+             | Some (B true) -> acc
+             | v -> v >>= bool_of_value))
+        (Some true)
+        names
+      >>| fun b -> B b
   in
   match converter with
   | Some (iftrue, iffalse) ->
     (match value_opt >>= bool_of_value with
      | Some true -> Some (S iftrue)
      | Some false -> Some (S iffalse)
-     | None ->
-         if no_undef_expand then value_opt else Some (S iffalse)
-    )
+     | None -> if no_undef_expand then value_opt else Some (S iffalse))
   | None -> value_opt
+;;
 
 let resolve_ident ?no_undef_expand env fident =
   match resolve_ident_raw ?no_undef_expand env fident with
@@ -173,47 +188,57 @@ let resolve_ident ?no_undef_expand env fident =
   | Some (S s) -> FString s
   | Some (L l) -> FString (String.concat " " l)
   | None -> FUndef (FIdent fident)
+;;
 
-let expand_string_aux ?(partial=false) ?(escape_value=fun x -> x) ?default env text =
-  let default fident = match default, partial with
+let expand_string_aux ?(partial = false) ?(escape_value = fun x -> x) ?default env text =
+  let default fident =
+    match default, partial with
     | None, false -> None
     | Some df, false -> Some (df fident)
     | None, true -> Some (Printf.sprintf "%%{%s}%%" fident)
     | Some df, true -> Some (Printf.sprintf "%%{%s}%%" (df fident))
   in
   let env v =
-    if partial then
+    if partial
+    then (
       match env v with
       | Some (S s) -> Some (S (escape_expansions s))
-      | x -> x
+      | x -> x)
     else env v
   in
   let f g =
     let str = Re.Group.get g 0 in
-    if str = "%%" then (if partial then "%%" else "%")
-    else if not (OpamStd.String.ends_with ~suffix:"}%" str) then str
-    else
-    let fident = String.sub str 2 (String.length str - 4) in
-    resolve_ident ~no_undef_expand:partial env (filter_ident_of_string fident)
-    |> value_string ?default:(default fident) |> escape_value
+    if str = "%%"
+    then if partial then "%%" else "%"
+    else if not (OpamStd.String.ends_with ~suffix:"}%" str)
+    then str
+    else (
+      let fident = String.sub str 2 (String.length str - 4) in
+      resolve_ident ~no_undef_expand:partial env (filter_ident_of_string fident)
+      |> value_string ?default:(default fident)
+      |> escape_value)
   in
   Re.replace string_interp_regex ~f text
+;;
 
 let expand_string = expand_string_aux ?escape_value:None
 
 let logop1 cstr op = function
   | FUndef f -> FUndef (cstr f)
   | e ->
-    try FBool (op (value_bool e))
-    with Invalid_argument _ -> FUndef (cstr e)
+    (try FBool (op (value_bool e)) with
+     | Invalid_argument _ -> FUndef (cstr e))
+;;
 
-let logop2 cstr op absorb e f = match e, f with
+let logop2 cstr op absorb e f =
+  match e, f with
   | _, FBool x when x = absorb -> FBool x
   | FBool x, _ when x = absorb -> FBool x
   | FUndef x, FUndef y | FUndef x, y | x, FUndef y -> FUndef (cstr x y)
   | f, g ->
-    try FBool (op (value_bool f) (value_bool g))
-    with Invalid_argument _ -> FUndef (cstr f g)
+    (try FBool (op (value_bool f) (value_bool g)) with
+     | Invalid_argument _ -> FUndef (cstr f g))
+;;
 
 let rec reduce_aux ?no_undef_expand ~default_str env =
   let reduce = reduce ?no_undef_expand ~default_str env in
@@ -222,40 +247,40 @@ let rec reduce_aux ?no_undef_expand ~default_str env =
   | FBool b -> FBool b
   | FString s -> FString s
   | FIdent i -> resolve_ident ?no_undef_expand env i
-  | FOp (e,relop,f) ->
+  | FOp (e, relop, f) ->
     (match reduce e, reduce f with
      | FUndef x, FUndef y -> FUndef (FOp (x, relop, y))
      | FUndef x, y -> FUndef (FOp (x, relop, escape_strings y))
      | x, FUndef y -> FUndef (FOp (escape_strings x, relop, y))
-     | e,f ->
-       FBool (OpamFormula.check_relop relop
-                (OpamVersionCompare.compare (value_string e) (value_string f))))
-  | FAnd (e,f) ->
-    logop2 (fun e f -> FAnd (e,f)) (&&) false (reduce e) (reduce f)
-  | FOr (e,f) ->
-    logop2 (fun e f -> FOr (e,f)) (||) true (reduce e) (reduce f)
-  | FNot e ->
-    logop1 (fun e -> FNot e) not (reduce e)
+     | e, f ->
+       FBool
+         (OpamFormula.check_relop
+            relop
+            (OpamVersionCompare.compare (value_string e) (value_string f))))
+  | FAnd (e, f) -> logop2 (fun e f -> FAnd (e, f)) ( && ) false (reduce e) (reduce f)
+  | FOr (e, f) -> logop2 (fun e f -> FOr (e, f)) ( || ) true (reduce e) (reduce f)
+  | FNot e -> logop1 (fun e -> FNot e) not (reduce e)
   | FDefined e ->
-    match reduce e with
-    | FUndef _ -> FBool false
-    | _ -> FBool true
+    (match reduce e with
+     | FUndef _ -> FBool false
+     | _ -> FBool true)
 
 and reduce ?no_undef_expand ?(default_str = Some (fun _ -> "")) env e =
   match reduce_aux ?no_undef_expand ~default_str env e with
   | FString s ->
-    (try FString (expand_string ?default:default_str env s)
-     with Failure _ -> FUndef (FString (expand_string ~partial:true env s)))
+    (try FString (expand_string ?default:default_str env s) with
+     | Failure _ -> FUndef (FString (expand_string ~partial:true env s)))
   | e -> e
+;;
 
 let eval_to_bool ?default env e = value_bool ?default (reduce env e)
-
 let eval_to_string ?default env e = value_string ?default (reduce env e)
 
 let partial_eval env flt =
   match reduce ~no_undef_expand:true ~default_str:None env flt with
   | FUndef f -> f
   | f -> escape_strings f
+;;
 
 let rec of_formula atom_f = function
   | Empty -> FBool true
@@ -263,53 +288,64 @@ let rec of_formula atom_f = function
   | Block f -> of_formula atom_f f
   | And (a, b) -> FAnd (of_formula atom_f a, of_formula atom_f b)
   | Or (a, b) -> FOr (of_formula atom_f a, of_formula atom_f b)
+;;
 
 let filter_constraints ?default_version ?default env filtered_constraint =
   OpamFormula.partial_eval
     (function
-      | Filter flt ->
-        if eval_to_bool ?default env flt then `True else `False
+      | Filter flt -> if eval_to_bool ?default env flt then `True else `False
       | Constraint (relop, v) ->
-        try
-          let v = eval_to_string env v in
-          `Formula (Atom (relop, OpamPackage.Version.of_string v))
-        with Failure _ -> match default_version with
-          | None -> `Formula (Empty)
-          | Some v -> `Formula (Atom (relop, v)))
+        (try
+           let v = eval_to_string env v in
+           `Formula (Atom (relop, OpamPackage.Version.of_string v))
+         with
+         | Failure _ ->
+           (match default_version with
+            | None -> `Formula Empty
+            | Some v -> `Formula (Atom (relop, v)))))
     filtered_constraint
+;;
 
 let gen_filter_formula constraints filtered_formula =
   OpamFormula.map
-    (fun (name, fc) -> match constraints fc with
+    (fun (name, fc) ->
+       match constraints fc with
        | `True -> Atom (name, Empty)
        | `False -> Empty
        | `Formula c -> Atom (name, c))
     filtered_formula
+;;
 
 let filter_formula ?default_version ?default env ff =
-  gen_filter_formula
-    (filter_constraints ?default_version ?default env) ff
+  gen_filter_formula (filter_constraints ?default_version ?default env) ff
+;;
 
 let string_of_filtered_formula =
   let string_of_constraint =
     OpamFormula.string_of_formula (function
-        | Constraint (op, FString s) ->
-          Printf.sprintf "%s \"%s\"" (OpamPrinter.relop_kind op) s
-        | Constraint (op, (FIdent _ as v)) ->
-          Printf.sprintf "%s %s" (OpamPrinter.relop_kind op) (to_string v)
-        | Constraint (op, v) ->
-          Printf.sprintf "%s (%s)" (OpamPrinter.relop_kind op) (to_string v)
-        | Filter f -> to_string f)
+      | Constraint (op, FString s) ->
+        Printf.sprintf "%s \"%s\"" (OpamPrinter.relop_kind op) s
+      | Constraint (op, (FIdent _ as v)) ->
+        Printf.sprintf "%s %s" (OpamPrinter.relop_kind op) (to_string v)
+      | Constraint (op, v) ->
+        Printf.sprintf "%s (%s)" (OpamPrinter.relop_kind op) (to_string v)
+      | Filter f -> to_string f)
   in
   OpamFormula.string_of_formula (function
-      | n, Empty -> OpamPackage.Name.to_string n
-      | n, c ->
-        let paren = match c with Atom (Constraint _) -> false | _ -> true in
-        Printf.sprintf "%s %s%s%s"
-          (OpamPackage.Name.to_string n)
-          (if paren then "{" else "")
-          (string_of_constraint c)
-          (if paren then "}" else ""))
+    | n, Empty -> OpamPackage.Name.to_string n
+    | n, c ->
+      let paren =
+        match c with
+        | Atom (Constraint _) -> false
+        | _ -> true
+      in
+      Printf.sprintf
+        "%s %s%s%s"
+        (OpamPackage.Name.to_string n)
+        (if paren then "{" else "")
+        (string_of_constraint c)
+        (if paren then "}" else ""))
+;;
 
 let deps_var_env ~build ~post ?test ?doc ?dev_setup ?dev var =
   let get_opt = function
@@ -324,9 +360,12 @@ let deps_var_env ~build ~post ?test ?doc ?dev_setup ?dev var =
   | "with-dev-setup" -> get_opt dev_setup
   | "dev" -> get_opt dev
   | _ -> None
+;;
 
-let filter_deps
-    ~build ~post ?test ?doc ?dev_setup ?dev ?default_version ?default
-    deps =
-  filter_formula ?default_version ?default
-    (deps_var_env ~build ~post ?test ?doc ?dev_setup ?dev) deps
+let filter_deps ~build ~post ?test ?doc ?dev_setup ?dev ?default_version ?default deps =
+  filter_formula
+    ?default_version
+    ?default
+    (deps_var_env ~build ~post ?test ?doc ?dev_setup ?dev)
+    deps
+;;

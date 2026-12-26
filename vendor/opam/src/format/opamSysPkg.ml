@@ -18,9 +18,10 @@ let equal s r = compare s r = 0
 module O = struct
   type tmp = t
   type t = tmp
+
   let compare = compare
   let to_string = to_string
 end
 
-module Set = OpamStd.Set.Make(O)
-module Map = OpamStd.Map.Make(O)
+module Set = OpamStd.Set.Make (O)
+module Map = OpamStd.Map.Make (O)

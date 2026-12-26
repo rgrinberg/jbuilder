@@ -19,13 +19,17 @@ let current = of_string "2.2.0"
 let nopatch v =
   try
     let i = String.index v '.' in
-    let i = String.index_from v (i+1) '.' in
+    let i = String.index_from v (i + 1) '.' in
     String.sub v 0 i
-  with Not_found ->
+  with
+  | Not_found ->
     let rec f i =
-      if i >= String.length v then v
-      else match String.get v i with
-        | '0'..'9' | '.' -> f (i+1)
-        | _ -> String.sub v 0 i
+      if i >= String.length v
+      then v
+      else (
+        match String.get v i with
+        | '0' .. '9' | '.' -> f (i + 1)
+        | _ -> String.sub v 0 i)
     in
     f 0
+;;

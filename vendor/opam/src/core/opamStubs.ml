@@ -9,12 +9,12 @@
 (**************************************************************************)
 
 type windows_cpu_architecture =
-| AMD64   (* 0x9 *)
-| ARM     (* 0x5 *)
-| ARM64   (* 0xc *)
-| IA64    (* 0x6 *)
-| Intel   (* 0x0 *)
-| Unknown (* 0xffff *)
+  | AMD64 (* 0x9 *)
+  | ARM (* 0x5 *)
+  | ARM64 (* 0xc *)
+  | IA64 (* 0x6 *)
+  | Intel (* 0x0 *)
+  | Unknown (* 0xffff *)
 
 external getWindowsVersion : unit -> int * int * int * int = "OPAMW_GetWindowsVersion"
 external getArchitecture : unit -> windows_cpu_architecture = "OPAMW_GetArchitecture"

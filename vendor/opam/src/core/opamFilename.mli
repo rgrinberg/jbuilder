@@ -21,12 +21,13 @@ end
 
 type t
 
-val raw: string -> t
-val to_string: t -> string
+val raw : string -> t
+val to_string : t -> string
 
 module SubPath : sig
   type t
-  val of_string: string -> t
-  val to_string: t -> string
-  val normalised_string: t -> string
+
+  val of_string : string -> t
+  val to_string : t -> string
+  val normalised_string : t -> string
 end

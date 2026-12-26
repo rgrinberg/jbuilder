@@ -13,8 +13,8 @@
 
 type t
 
-val of_string: string -> t
-val to_string: t -> string
-val compare: t -> t -> int
-val current: t
-val nopatch: t -> t
+val of_string : string -> t
+val to_string : t -> string
+val compare : t -> t -> int
+val current : t
+val nopatch : t -> t

@@ -11,25 +11,32 @@
 
 (** URL parsing and printing, with support for our different backends *)
 
-type version_control = [ `git | `darcs | `hg ]
-type backend = [ `http | `rsync | version_control ]
+type version_control =
+  [ `git
+  | `darcs
+  | `hg
+  ]
+
+type backend =
+  [ `http
+  | `rsync
+  | version_control
+  ]
 
 exception Parse_error of string
 
-type t = {
-  transport: string;
-  path: string;
-  hash: string option;
-  backend: backend;
-}
+type t =
+  { transport : string
+  ; path : string
+  ; hash : string option
+  ; backend : backend
+  }
 
-val parse:
-  ?backend:backend -> ?handle_suffix:bool -> ?from_file:bool -> string -> t
-
-val compare: t -> t -> int
-val equal: t -> t -> bool
-val of_string: string -> t
-val to_string: t -> string
-val empty: t
-val base_url: t -> string
-val basename: t -> string
+val parse : ?backend:backend -> ?handle_suffix:bool -> ?from_file:bool -> string -> t
+val compare : t -> t -> int
+val equal : t -> t -> bool
+val of_string : string -> t
+val to_string : t -> string
+val empty : t
+val base_url : t -> string
+val basename : t -> string

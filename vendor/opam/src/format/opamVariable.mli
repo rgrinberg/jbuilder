@@ -21,9 +21,9 @@ type variable_contents =
   | S of string
   | L of string list
 
-val string_of_variable_contents: variable_contents -> string
+val string_of_variable_contents : variable_contents -> string
 
-module Full: sig
+module Full : sig
   include OpamStd.ABSTRACT
 
   type scope =
@@ -31,10 +31,10 @@ module Full: sig
     | Self
     | Package of OpamPackage.Name.t
 
-  val scope: t -> scope
-  val variable: t -> variable
-  val package: ?self:OpamPackage.Name.t -> t -> OpamPackage.Name.t option
-  val create: OpamPackage.Name.t -> variable -> t
-  val global: variable -> t
-  val self: variable -> t
+  val scope : t -> scope
+  val variable : t -> variable
+  val package : ?self:OpamPackage.Name.t -> t -> OpamPackage.Name.t option
+  val create : OpamPackage.Name.t -> variable -> t
+  val global : variable -> t
+  val self : variable -> t
 end
