@@ -1850,8 +1850,7 @@ let hierarchical_html_rules sctx tree ~search_db =
     in
     let+ () =
       let html_files =
-        List.filter artifacts ~f:Artifact.is_visible
-        |> List.map ~f:(fun a -> Path.build (Artifact.html_file a))
+        List.map artifacts ~f:(fun a -> Path.build (Artifact.html_file a))
       in
       let html_alias =
         let html_dir = Index.html_dir ctx index in
