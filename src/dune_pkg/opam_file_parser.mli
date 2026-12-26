@@ -25,3 +25,8 @@ exception Parse_error of OpamParserTypes.FullPos.pos * string
 val parse : filename:string -> string -> OpamParserTypes.FullPos.opamfile
 val parse_value : filename:string -> string -> OpamParserTypes.FullPos.value
 val parse_opam_file : contents:string -> filename:string -> OpamFile.OPAM.t
+
+val parse_dot_config
+  :  contents:string
+  -> filename:string
+  -> (OpamVariable.t * OpamTypes.variable_contents) list

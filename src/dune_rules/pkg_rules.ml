@@ -1473,12 +1473,12 @@ module Install_action = struct
       match Fpath.exists (Path.to_string config_file) with
       | false -> []
       | true ->
-        let config =
+        let bindings =
           let filename = Path.to_string config_file in
           match
-            Io.read_file_exn config_file
-            |> OpamFile.Dot_config.read_from_string
-                 ~filename:(OpamFile.make (OpamFilename.of_string filename))
+            Dune_pkg.Opam_file_parser.parse_dot_config
+              ~contents:(Io.read_file_exn config_file)
+              ~filename
           with
           | s -> s
           | exception OpamPp.Bad_format (pos, message) ->
@@ -1521,7 +1521,7 @@ module Install_action = struct
             in
             User_error.raise [ message_with_loc; User_error.reason (Pp.verbatim message) ]
         in
-        OpamFile.Dot_config.bindings config
+        bindings
         |> List.map ~f:(fun (name, value) -> Package_variable_name.of_opam name, value)
     ;;
 

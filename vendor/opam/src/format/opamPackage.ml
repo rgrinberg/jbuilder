@@ -9,11 +9,6 @@
 (*                                                                        *)
 (**************************************************************************)
 
-open OpamStd.Op
-
-let log fmt = OpamConsole.log "PACKAGE" fmt
-let slog = OpamConsole.slog
-
 module Version = struct
 
   type version_style =
@@ -24,9 +19,6 @@ module Version = struct
   | Triple, Triple | V_triple, V_triple -> true
   | _ -> false
 
-  (* Alternative reprentation for some common patterns of version number that
-     can be efficiently compared. This is micro-optimized because solving
-     dependencies requires comparing a large number of package versions. *)
   type version_small =
     { int : Int64.t
     ; style : version_style
@@ -38,13 +30,10 @@ module Version = struct
     ; small : version_small option
     }
 
-  let empty = { raw = "" ; small = None }
-
   type t = version
 
   let to_string x = x.raw
 
-  (* CR-someday rgrinberg: get rid of this once we drop 4.08 support *)
   let rev_concat_map t ~f =
     let rec aux f acc = function
       | [] -> acc
@@ -53,7 +42,6 @@ module Version = struct
         aux f (List.rev_append xs acc) l
     in
     aux f [] t
-  ;;
 
   let concat_map t ~f = List.rev (rev_concat_map t ~f)
 
@@ -85,8 +73,7 @@ module Version = struct
              let patch_opt = match rest with
                | [] -> Some 0
                | [ patch ] -> int_of_string_opt patch
-               | _ ->
-                   None
+               | _ -> None
              in
              minor_opt, patch_opt
          in
@@ -95,9 +82,6 @@ module Version = struct
              let max = 2 lsl 15 - 1 in
              if major <= max && minor <= max && patch <= max
              then
-               (* If each part of the version number can fit in a 16-bit
-                  integer pack them into a single 64-bit int so they can be
-                  efficiently compared. *)
                let int =
                  (Int64.shift_left (Int64.of_int major) 32)
                  |> Int64.logor (Int64.shift_left (Int64.of_int minor) 16)
@@ -121,21 +105,16 @@ module Version = struct
     ; small = small_of_string x
     }
 
-  let default = of_string "dev"
-
   let small_compare a b =
     if version_style_equal a.style b.style then
       let c = Int64.compare a.int b.int in
       if c = 0 then
-        (* Only consider the suffix if the numeric part of both versions is the same. *)
         match a.has_suffix, b.has_suffix with
         | `Tilde, `Tilde
         | `None, `None -> Some 0
         | `Tilde, `None -> Some (-1)
         | `None, `Tilde -> Some 1
-        | _ , _ ->
-            (* If both versions have suffixes then run the full comparison. *)
-            None
+        | _ , _ -> None
       else
         Some c
     else
@@ -149,25 +128,15 @@ module Version = struct
       | None -> OpamVersionCompare.compare a.raw b.raw)
     | _ -> OpamVersionCompare.compare a.raw b.raw
 
-  let equal v1 v2 =
-    compare v1 v2 = 0
-
-  let to_json x =
-    `String (to_string x)
-  let of_json = function
-    | `String x -> (try Some (of_string x) with _ -> None)
-    | _ -> None
+  let equal v1 v2 = compare v1 v2 = 0
 
   module O = struct
     type t = version
     let to_string = to_string
     let compare = compare
-    let to_json = to_json
-    let of_json = of_json
   end
 
   module Set = OpamStd.Set.Make(O)
-
   module Map = OpamStd.Map.Make(O)
 
 end
@@ -200,25 +169,15 @@ module Name = struct
   let unsafe_of_string x = x
 
   let compare = OpamStd.String.compare_case
-
-  let equal n1 n2 =
-    compare n1 n2 = 0
-
-  let to_json x = `String x
-  let of_json = function
-    | `String s -> (try Some (of_string s) with _ -> None)
-    | _ -> None
+  let equal n1 n2 = compare n1 n2 = 0
 
   module O = struct
     type t = string
     let to_string = to_string
     let compare = compare
-    let to_json = to_json
-    let of_json = of_json
   end
 
   module Set = OpamStd.Set.Make(O)
-
   module Map = OpamStd.Map.Make(O)
 
 end
@@ -229,13 +188,10 @@ type t = {
 }
 
 let create name version = { name; version }
-
-let name_to_string t = Name.to_string t.name
-let version_to_string t = Version.to_string t.version
-
 let name t = t.name
-
+let name_to_string t = Name.to_string t.name
 let version t = t.version
+let version_to_string t = Version.to_string t.version
 
 let sep = '.'
 
@@ -263,25 +219,8 @@ let compare nv1 nv2 =
   | 0 -> Version.compare nv1.version nv2.version
   | i -> i
 
+let equal nv1 nv2 = compare nv1 nv2 = 0
 let hash nv = Hashtbl.hash nv
-
-let equal nv1 nv2 =
-  compare nv1 nv2 = 0
-
-let to_json nv =
-  `O [ ("name", Name.to_json (name nv));
-       ("version", Version.to_json (version nv));
-     ]
-let of_json = function
-  | `O dict ->
-    (try
-       let open OpamStd.Option.Op in
-       Name.of_json (OpamStd.List.assoc String.equal "name" dict)
-       >>= fun name ->
-       Version.of_json (OpamStd.List.assoc String.equal "version" dict)
-       >>= fun version -> Some {name; version}
-     with Not_found -> None)
-  | _ -> None
 
 module O = struct
   type tmp = t
@@ -290,145 +229,7 @@ module O = struct
     let r = Name.compare p1.name p2.name in
     if r = 0 then Version.compare p1.version p2.version else r
   let to_string = to_string
-  let to_json = to_json
-  let of_json = of_json
 end
 
 module Set = OpamStd.Set.Make (O)
-
 module Map = OpamStd.Map.Make (O)
-
-let to_map nv =
-  Set.fold (fun nv map ->
-      let name = name nv in
-      let version = version nv in
-      try Name.Map.add name
-            (Version.Set.add version (Name.Map.find name map)) map
-      with Not_found -> Name.Map.add name (Version.Set.singleton version) map
-    ) nv Name.Map.empty
-
-let of_map nvm =
-  Name.Map.fold (fun n -> Version.Set.fold (fun v -> Set.add (create n v)))
-    nvm Set.empty
-
-let keys map =
-  Map.fold (fun nv _ set -> Set.add nv set) map Set.empty
-
-(* $DIR/$NAME.$VERSION/ *)
-let of_dirname f =
-  f
-  |> OpamFilename.basename_dir
-  |> OpamFilename.Base.to_string
-  |> of_string_opt
-
-(* $DIR/$NAME.$VERSION/opam *)
-let of_filename f =
-  if OpamFilename.basename f = OpamFilename.Base.of_string "opam" then
-    of_dirname (OpamFilename.dirname f)
-  else if OpamFilename.check_suffix f ".opam" then
-    of_string_opt OpamFilename.(Base.to_string (basename (chop_extension f)))
-  else
-    None
-
-(* $NAME.$VERSION+opam.tar.gz *)
-let of_archive f =
-  let base = OpamFilename.basename f in
-  match OpamStd.String.cut_at (OpamFilename.Base.to_string base) '+' with
-  | None       -> None
-  | Some (s,_) -> of_string_opt s
-
-let list dir =
-  log "list %a" (slog OpamFilename.Dir.to_string) dir;
-  if OpamFilename.exists_dir dir then (
-    let files = OpamFilename.rec_files dir in
-    List.fold_left (fun set f ->
-        match of_filename f with
-        | None   -> set
-        | Some p ->
-          if not (Set.mem p set) then Set.add p set
-          else
-            let suffix = Filename.concat (to_string p) "opam" in
-            let files = List.filter (OpamFilename.ends_with suffix) files in
-            OpamConsole.error_and_exit `File_error
-              "Multiple definition of package %s in %s:\n%s"
-              (to_string p) (OpamFilename.Dir.to_string dir)
-              (OpamStd.Format.itemize ~bullet:"" OpamFilename.to_string files);
-      ) Set.empty files
-  ) else
-    Set.empty
-
-let prefixes repodir =
-  log "prefixes %a" (slog OpamFilename.Dir.to_string) repodir;
-  if OpamFilename.exists_dir repodir then (
-    let files = OpamFilename.rec_files repodir in
-    List.fold_left (fun map f ->
-        match of_filename f with
-        | None   -> map
-        | Some p ->
-          let pkgdir = OpamFilename.dirname_dir (OpamFilename.dirname f) in
-          let prefix =
-            match OpamFilename.remove_prefix_dir repodir pkgdir with
-            | "" -> None
-            | p  -> Some p
-          in
-          Map.add p prefix map
-      ) Map.empty files
-  ) else
-    Map.empty
-
-let versions_of_packages nvset =
-  Set.fold
-    (fun nv vset -> Version.Set.add (version nv) vset)
-    nvset
-    Version.Set.empty
-
-let has_name nvset n =
-  Set.exists (fun nv -> name nv = n) nvset
-
-let names_of_packages nvset =
-  Set.fold
-    (fun nv vset -> Name.Set.add (name nv) vset)
-    nvset
-    Name.Set.empty
-
-let package_of_name_aux empty split filter nv n =
-  if n = "" then empty else
-  let inf = {name = String.sub n 0 (String.length n - 1); version= Version.empty} in
-  let sup = {name = n^"\000"; version = Version.empty} in
-  let _, _, nv = split inf nv in
-  let nv, _, _ = split sup nv in
-  filter nv
-
-let packages_of_name nv n =
-  package_of_name_aux Set.empty Set.split
-    (Set.filter (fun nv -> nv.name = n))
-    nv n
-
-let packages_of_name_map nv n =
-  package_of_name_aux Map.empty Map.split
-    (Map.filter (fun nv _ -> nv.name = n))
-    nv n
-
-let package_of_name nvset n =
-  Set.choose (packages_of_name nvset n)
-
-let package_of_name_opt nvset n =
-  try Some (package_of_name nvset n) with Not_found -> None
-
-let packages_of_names nvset nameset =
-  Name.Set.fold
-    (fun name acc ->
-       Set.union acc (packages_of_name nvset name))
-    nameset Set.empty
-
-let versions_of_name packages n =
-  versions_of_packages
-    (packages_of_name packages n)
-
-let filter_name_out packages name =
-  Set.diff packages (packages_of_name packages name)
-
-let max_version set name =
-  let versions = versions_of_name set name in
-  let version = Version.Set.max_elt versions in
-  create name version

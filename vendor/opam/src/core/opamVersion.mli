@@ -9,39 +9,12 @@
 (*                                                                        *)
 (**************************************************************************)
 
-(** (generated) Current OPAM version *)
+(** OPAM version representation and comparison *)
 
-include OpamStd.ABSTRACT
+type t
 
-(** The current OPAM version *)
-val current: t
-
-(** Extracts the major version *)
-val major: t -> t
-
-(** Major+minor version, strips the patch version *)
-val nopatch: t -> t
-
-(** The current OPAM version, truncated (only MAJOR.MINOR) *)
-val current_nopatch: t
-
-(** The 'git' version of OPAM *)
-val git: unit -> t option
-
-(** Side-effect to set the git version later in the build *)
-val set_git: string -> unit
-
-(** [true] if this is a development version of opam *)
-val is_dev_version : unit -> bool
-
-(** The full version (current + git) *)
-val full: unit -> t
-
-(** Magic string, always of length 8 *)
-val magic: unit -> string
-
-(** Display the version message *)
-val message: unit -> unit
-
-(** Version comparison *)
+val of_string: string -> t
+val to_string: t -> string
 val compare: t -> t -> int
+val current: t
+val nopatch: t -> t

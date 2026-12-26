@@ -92,13 +92,6 @@ end
 
 val identity : ('a, 'a) t
 
-(** Always parses to [None] *)
-val ignore : ('a, 'b option) t
-
-(** Identity pp, unless the check fails. The check is turned into an assertion
-    when printing. If no [errmsg] is given, raises [Unexpected], otherwise
-    call [raise] with the given [errmsg]. By default [raise] raises
-    [Bad_format]. *)
 val check :
   ?name:string ->
   ?raise:(?pos:pos -> (string -> 'a, unit, string, 'a) format4
@@ -111,19 +104,12 @@ val map_pair :
   ?posf2:('b -> pos) ->
   ('a, 'c) t -> ('b, 'd) t -> ('a * 'b, 'c * 'd) t
 
-(** Builds a pp of pairs by passing the second term along *)
 val map_fst :
   ('a, 'b) t -> ('a * 'c, 'b * 'c) t
-
-(** Builds a pp of pairs by passing the first term along *)
-val map_snd :
-  ('a, 'b) t -> ('c * 'a, 'c * 'b) t
 
 val map_list :
   ?name:string ->
   ?posf:('a -> pos) -> ('a, 'b) t -> ('a list, 'b list) t
-
-val map_option : ?name:string -> ('a, 'b) t -> ('a option, 'b option) t
 
 (** Parsing fails on non-singleton lists *)
 val singleton : ('a list, 'a) t
@@ -142,15 +128,8 @@ end
 val of_module :
   string -> (module STR with type t = 'a) -> (string, 'a) t
 
-(** Parses to None on the empty list. Often combined with singleton
-    ([opt (singleton _)]) *)
 val opt : ('a list, 'b) t -> ('a list, 'b option) t
 
-val default : 'a -> ('a option, 'a) t
-
-(** [fallback p1 p2] is [p1], except that parsing is allowed to fail and will in
-    that case try to parse through [p2]. Can be useful for backwards
-    compatibility, but use with care *)
 val fallback : ('a, 'b) t -> ('a, 'b) t -> ('a, 'b) t
 
 (** {3 Combinators to parse to a record from a list of (field name, field
@@ -182,9 +161,4 @@ val ppacc_opt :
   ('value, 'a) t ->
   ('acc, 'value) field_parser
 
-(** A field parser that ignores its argument *)
 val ppacc_ignore : ('a, value) field_parser
-
-val embed :
-  ('a -> 'acc -> 'acc) -> ('acc -> 'a) -> ('a, 'value) field_parser ->
-  ('acc, 'value) field_parser

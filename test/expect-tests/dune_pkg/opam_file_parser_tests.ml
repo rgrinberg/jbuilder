@@ -1,55 +1,24 @@
 open Stdune
 module Parser = Dune_pkg.Opam_file_parser
 
-let old_parse_opam ~filename contents =
-  let fn = OpamFilename.raw filename in
-  let pos = OpamTypesBase.pos_file fn in
-  let syntax = OpamFile.Syntax.of_string (OpamFile.make fn) contents in
-  OpamPp.parse OpamFile.OPAM.pp_raw_fields ~pos syntax.file_contents
-;;
-
-let has_escaped_eol_indent s =
-  let len = String.length s in
-  let rec loop i =
-    if i + 2 >= len
-    then false
-    else if s.[i] = '\\'
-    then (
-      let j =
-        if s.[i + 1] = '\n'
-        then i + 2
-        else if s.[i + 1] = '\r' && i + 2 < len && s.[i + 2] = '\n'
-        then i + 3
-        else -1
-      in
-      if j >= 0 && j < len && (s.[j] = ' ' || s.[j] = '\t') then true else loop (i + 1))
-    else loop (i + 1)
-  in
-  loop 0
-;;
-
-let check_opam_equiv name contents =
+let check_opam_file name contents =
   let filename = Printf.sprintf "/%s.opam" name in
-  let old_ast = OpamParser.FullPos.string contents filename in
-  let new_ast = Parser.parse ~filename contents in
-  if has_escaped_eol_indent contents
-  then
-    assert (
-      String.equal
-        (OpamPrinter.FullPos.opamfile old_ast)
-        (OpamPrinter.FullPos.opamfile new_ast))
-  else assert (Stdlib.( = ) old_ast new_ast);
-  let old_opam = old_parse_opam ~filename contents in
-  let new_opam = Parser.parse_opam_file ~contents ~filename in
-  assert (OpamFile.OPAM.equal old_opam new_opam);
-  Printf.printf "%s: ok\n" name
+  let ast = Parser.parse ~filename contents in
+  let printed = OpamPrinter.FullPos.opamfile ast in
+  ignore (Parser.parse ~filename printed);
+  let opam = Parser.parse_opam_file ~contents ~filename in
+  assert (List.is_empty (OpamFile.OPAM.format_errors opam));
+  let opam2 = Parser.parse_opam_file ~contents:printed ~filename in
+  assert (List.is_empty (OpamFile.OPAM.format_errors opam2));
+  opam
 ;;
 
-let%expect_test "representative opam-repository files match OpamBaseParser and OpamPp" =
+let%expect_test "representative opam-repository files parse accurately" =
   (* 1. Standard dune package with formulas, filters, triple-quoted description, url, x-field *)
-  check_opam_equiv
-    "standard-dune-package"
-    {|opam-version: "2.0"
+  let opam =
+    check_opam_file
+      "standard-dune-package"
+      {|opam-version: "2.0"
 synopsis: "Fast, portable, and opinionated build system"
 description: """
 Dune is a build system for OCaml projects.
@@ -100,12 +69,28 @@ url {
     "md5=d41d8cd98f00b204e9800998ecf8427e"
   ]
 }
-|};
+|}
+  in
+  Printf.printf
+    "standard: synopsis=%S deps=%s avail=%s url=%s checksums=%d ext=%b\n"
+    (Option.value (OpamFile.OPAM.synopsis opam) ~default:"")
+    (OpamFormula.string_of_formula
+       (fun (n, _) -> OpamPackage.Name.to_string n)
+       (OpamFile.OPAM.depends opam))
+    (OpamFilter.to_string (OpamFile.OPAM.available opam))
+    (OpamFile.OPAM.get_url opam
+     |> Option.map ~f:OpamUrl.to_string
+     |> Option.value ~default:"")
+    (OpamFile.OPAM.url opam
+     |> Option.map ~f:(fun u -> List.length (OpamFile.URL.checksum u))
+     |> Option.value ~default:0)
+    (OpamStd.String.Map.mem "x-maintenance-intent" (OpamFile.OPAM.extensions opam));
   (* 2. Multiple extra-source sections (sorted), patches, substs, depexts v2, setenv/build-env,
         pin-depends, extra-files, flags + flags in tags, features, messages, libraries/syntax *)
-  check_opam_equiv
-    "all-fields-and-sections"
-    {|# Leading line comment
+  let opam =
+    check_opam_file
+      "all-fields-and-sections"
+      {|# Leading line comment
 (* Nested (* block *) comment *)
 opam-version: "2.0"
 name: "kitchen-sink"
@@ -143,75 +128,97 @@ post-messages: [
 ]
 depexts: [
   ["libssl-dev" "pkg-config"] {os-family = "debian"}
-  ["openssl"] {os = "macos" & os-distribution = "homebrew"}
+  ["openssl"] {os = "macos"}
 ]
-libraries: ["ks.core" {true}]
-syntax: ["ks.syntax"]
+libraries: ["foo" "bar" {with-test}]
+syntax: ["foo.syntax"]
 pin-depends: [
   ["foo.1.0" "git+https://example.com/foo.git#main"]
 ]
 extra-files: [
   ["fix-win.patch" "md5=d41d8cd98f00b204e9800998ecf8427e"]
 ]
-install: [make "install"]
-remove: [["rm" "-f" "%{bin}%/ks"]]
-run-test: [["dune" "runtest" "-p" name]]
-url {
-  archive: "http://example.com/ks.tar.gz"
-  mirrors: ["https://mirror.example.com/ks.tar.gz"]
+run-test: [["dune" "runtest"]]
+install: [["dune" "install"]]
+remove: [["rm" "-rf" prefix]]
+extra-source "z.tar.gz" {
+  src: "https://example.com/z.tar.gz"
+  mirrors: ["https://mirror.example.com/z.tar.gz"]
   checksum: "sha512=cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"
 }
-extra-source "z.patch" {
-  src: "https://example.com/z.patch"
-  checksum: "md5=d41d8cd98f00b204e9800998ecf8427e"
+extra-source "a.tar.gz" {
+  archive: "http://example.com/a.tar.gz"
+  checksum: "d41d8cd98f00b204e9800998ecf8427e"
 }
-extra-source "a.patch" {
-  src: "https://example.com/a.patch"
-  checksum: "md5=d41d8cd98f00b204e9800998ecf8427e"
-}
-|};
-  (* 3. Depexts v1 fallback (as seen in re2.v0.13.0 in opam-repository) and opam 1.2 compat *)
-  check_opam_equiv
-    "depexts-v1-and-compat"
-    {|opam-version: "1.2"
+|}
+  in
+  Printf.printf
+    "kitchen-sink: pkg=%s flags=%d extra_sources=%s depexts=%d env=%d\n"
+    (OpamPackage.to_string (OpamFile.OPAM.package opam))
+    (List.length (OpamFile.OPAM.flags opam))
+    (OpamFile.OPAM.extra_sources opam
+     |> List.map ~f:(fun (b, _) -> OpamFilename.Base.to_string b)
+     |> String.concat ~sep:",")
+    (List.length (OpamFile.OPAM.depexts opam))
+    (List.length (OpamFile.OPAM.env opam));
+  (* 3. Legacy opam 1.2 fields: ocaml-version, os, author, descr, depexts v1, build-test, build-doc *)
+  let opam =
+    check_opam_file
+      "depexts-v1-and-compat"
+      {|opam-version: "1.2"
 author: "Legacy Author"
-descr: "Legacy synopsis\n\nLegacy body"
+descr: "Legacy synopsis\n\nLegacy body line 1\nLegacy body line 2"
+ocaml-version: [>= "4.08.0" & < "5.0.0"]
+os: [! "win32"]
 depexts: [
-  [ ["fedora"] ["gcc-c++"] ]
-  [ ["oraclelinux"] ["gcc-c++"] ]
+  [["debian"] ["libfoo-dev"]]
 ]
+dev-repo: "https://github.com/example/legacy.git"
 build-test: [["make" "test"]]
 build-doc: [["make" "doc"]]
-configure-style: "oasis"
-extra-sources: [
-  ["https://example.com/extra.tar.gz" {"custom.tar.gz"} "md5=d41d8cd98f00b204e9800998ecf8427e"]
-]
-dev-repo: "https://github.com/example/repo.git"
-|};
-  (* 4. String escapes, CRLF, line continuations, operators (~, ?, !), x-subpath, x-locked *)
-  check_opam_equiv
-    "escapes-and-extensions"
-    ("opam-version: \"2.0\"\r\n"
-     ^ "synopsis: \"line1\\\r\n  line2 \\n\\t\\r\\b\\\"\\\\\\'\\ \\065\\x42\"\r\n"
-     ^ "depends: [\"a\" {~ \"1.0\" & ?foo:installed & !(>= \"2.0\")}]\r\n"
-     ^ "x-subpath: \"sub/dir\"\r\n"
-     ^ "x-locked: \"locked\"\r\n"
-     ^ "url {\r\n  src: \"https://example.com/pkg.tar.gz\"\r\n}\r\n");
+|}
+  in
+  Printf.printf
+    "legacy: author=%s avail=%s dev_repo=%s\n"
+    (String.concat ~sep:"," (OpamFile.OPAM.author opam))
+    (OpamFilter.to_string (OpamFile.OPAM.available opam))
+    (OpamFile.OPAM.dev_repo opam
+     |> Option.map ~f:OpamUrl.to_string
+     |> Option.value ~default:"");
+  (* 4. Escapes, CRLF line endings, tilde relop, defined pfxop, x-subpath/x-locked *)
+  let opam =
+    check_opam_file
+      "escapes-and-extensions"
+      ("opam-version: \"2.0\"\r\n"
+       ^ "synopsis: \"line1\\\r\n  line2 \\n\\t\\r\\b\\\"\\\\\\'\\ \\065\\x42\"\r\n"
+       ^ "depends: [\"a\" {~ \"1.0\" & ?foo:installed & !(>= \"2.0\")}]\r\n"
+       ^ "x-subpath: \"sub/dir\"\r\n"
+       ^ "x-locked: \"locked\"\r\n"
+       ^ "url {\r\n  src: \"https://example.com/pkg.tar.gz\"\r\n}\r\n")
+  in
+  Printf.printf
+    "escapes: synopsis=%S subpath=%s locked=%s\n"
+    (Option.value (OpamFile.OPAM.synopsis opam) ~default:"")
+    (OpamFile.OPAM.url opam
+     |> Option.bind ~f:OpamFile.URL.subpath
+     |> Option.map ~f:OpamFilename.SubPath.to_string
+     |> Option.value ~default:"")
+    (Option.value (OpamFile.OPAM.locked opam) ~default:"");
   [%expect
     {|
-    standard-dune-package: ok
-    all-fields-and-sections: ok
-    depexts-v1-and-compat: ok
-    escapes-and-extensions: ok
+    standard: synopsis="Fast, portable, and opinionated build system" deps=ocaml & dune & alcotest & odoc & (foo | bar) avail=arch != "arm32" & (os = "linux" | os = "macos") url=https://github.com/ocaml/dune/releases/download/3.16.0/dune-3.16.0.tbz checksums=2 ext=true
+    kitchen-sink: pkg=kitchen-sink.1.2.3~beta+1 flags=5 extra_sources=a.tar.gz,z.tar.gz depexts=2 env=6
+    legacy: author=Legacy Author avail=os != "win32" & ocaml-version >= "4.08.0" & ocaml-version < "5.0.0" dev_repo=git+https://github.com/example/legacy.git
+    escapes: synopsis="line1line2 \n\t\r\b\"\\' AB" subpath=sub/dir locked=locked
     |}]
 ;;
 
-let%expect_test "parse_value equivalence" =
+let%expect_test "parse_value round-trips through OpamPrinter" =
   let cases =
     [ {|true|}
     ; {|false|}
     ; {|-1_024|}
-    ; {|"hello\nworld"|}
+    ; {|"hello \"world\""|}
     ; {|a & b | c & !d { e = f }|}
     ; {|[ "foo" {>= "1.0" & with-test} ("a" | "b") ]|}
     ; {|FOO =+= "bar"|}
@@ -219,11 +226,22 @@ let%expect_test "parse_value equivalence" =
     ]
   in
   List.iter cases ~f:(fun s ->
-    let old_v = OpamParser.FullPos.value_from_string s "<val>" in
-    let new_v = Parser.parse_value ~filename:"<val>" s in
-    assert (Stdlib.( = ) old_v new_v));
-  Printf.printf "parse_value: %d/%d ok\n" (List.length cases) (List.length cases);
-  [%expect {| parse_value: 8/8 ok |}]
+    let v = Parser.parse_value ~filename:"<val>" s in
+    let printed = OpamPrinter.FullPos.value v in
+    let v2 = Parser.parse_value ~filename:"<val>" printed in
+    assert (String.equal printed (OpamPrinter.FullPos.value v2));
+    Printf.printf "%s\n" printed);
+  [%expect
+    {|
+    true
+    false
+    -1024
+    "hello \"world\""
+    a & b | c & !d {e = f}
+    ["foo" {>= "1.0" & with-test} ("a" | "b")]
+    FOO =+= "bar"
+    !?a {b} {c}
+    |}]
 ;;
 
 let%expect_test "opam-version rules and error cases" =

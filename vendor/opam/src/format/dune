@@ -6,4 +6,4 @@
   (modules_without_implementation OpamTypes)
   (wrapped     false))
 
-(ocamllex opamLineLexer opamInterpLexer)
+(ocamllex opamInterpLexer)
