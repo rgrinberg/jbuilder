@@ -165,7 +165,7 @@ let transitive_packages workspace_deps pkgs =
   List.fold_left pkgs ~init:String.Set.empty ~f:visit
 ;;
 
-let cram_packages req ~applies_to ~extra_deps ~packages =
+let cram_packages req ~applies_to ~packages =
   let open Fiber.O in
   let* root = Request.query req Query.project_root in
   let+ workspace_deps = read_dune_project req ~root in
@@ -179,11 +179,11 @@ let cram_packages req ~applies_to ~extra_deps ~packages =
     transitive_packages workspace_deps packages
     |> String.Set.to_list_map ~f:(fun pkg -> form "package" [ s pkg ])
   in
-  let deps = form "deps" (extra_deps @ pkg_deps) in
+  let deps = form "deps" pkg_deps in
   let fields =
     match applies_to with
     | None -> [ deps ]
-    | Some items -> [ form "applies_to" items; deps ]
+    | Some items -> [ form "applies_to" (List.map items ~f:s); deps ]
   in
   [ form "cram" fields ]
 ;;
@@ -204,15 +204,34 @@ let compile_c_cmd = Sexp.parse_many "%{cc} -c -fPIC -o %{target} %{c}"
 let archive_c_cmd = Sexp.parse_many "ar rcs %{target} %{deps}"
 let shared_c_prefix = Sexp.parse_many "%{cc} -shared -o %{target}"
 
-let cram_c_library req ~name ~source ~header ~macos_rpath =
+let cram_c_library req ~name =
   let open Fiber.O in
-  let+ is_macos =
-    if macos_rpath
-    then
-      let+ system = Request.query req (Query.ocaml_config "system") in
-      Option.equal String.equal system (Some "macosx")
-    else Fiber.return false
+  let+ files, system =
+    Request.query
+      req
+      (let open Query.O in
+       let+ files = dir_files req
+       and+ system = Query.ocaml_config "system" in
+       files, system)
   in
+  let unique_file suffix =
+    match List.filter files ~f:(String.ends_with ~suffix) with
+    | [ file ] -> file
+    | [] ->
+      error
+        ~loc:(Request.loc req)
+        "No *%s file found in %s"
+        suffix
+        (Path.to_string (Request.dir req))
+    | _ :: _ :: _ ->
+      error
+        ~loc:(Request.loc req)
+        "Multiple *%s files found in %s"
+        suffix
+        (Path.to_string (Request.dir req))
+  in
+  let source = unique_file ".c" in
+  let header = unique_file ".h" in
   let obj = Stdlib.Filename.remove_extension source ^ ".o" in
   let obj_s = s obj in
   let lib_a = sprintf "lib%s.a" name in
@@ -225,8 +244,13 @@ let cram_c_library req ~name ~source ~header ~macos_rpath =
       ; form "action" [ form "run" action ]
       ]
   in
+  (* On macOS, a shared library linked without -install_name records its output
+     path (e.g. "./libexample.so") as its install name; use @rpath so dlopen
+     consults consumers' rpath instead of failing to load. *)
   let rpath =
-    if is_macos then [ s (sprintf "-Wl,-install_name,@rpath/%s" lib_so) ] else []
+    if Option.equal String.equal system (Some "macosx")
+    then [ s (sprintf "-Wl,-install_name,@rpath/%s" lib_so) ]
+    else []
   in
   [ rule ~deps:[ form ":c" [ s source ]; s header ] ~target:obj compile_c_cmd
   ; rule ~deps:[ obj_s ] ~target:lib_a archive_c_cmd
@@ -265,21 +289,15 @@ let bench_mains req =
 module Command = struct
   type t =
     | Check_sh
-    | Opam_templates of { from : string }
+    | Opam_templates of string
     | Github_workflows of (string * string * string list) list
     | Empty_mli of string list
     | Cram_packages of
-        { applies_to : Sexp.t list option
-        ; extra_deps : Sexp.t list
+        { applies_to : string list option
         ; packages : (Dune_rules_plugin.Loc.t * string) list
         }
     | Cram_windows of string list
-    | Cram_c_library of
-        { name : string
-        ; source : string
-        ; header : string
-        ; macos_rpath : bool
-        }
+    | Cram_c_library of string
     | Bench_mains
 end
 
@@ -287,14 +305,12 @@ let decode_command =
   let open Sexp.Decoder in
   let repeat1_list p = repeat1 p >>| Nonempty_list.to_list in
   let strings = repeat1_list string in
-  let raw_list = repeat1 raw >>| Nonempty_list.to_list_map ~f:Sexp.Ast.remove_locs in
   let* cmd =
     enum
       [ "check-sh", return Command.Check_sh
       ; ( "opam-templates"
-        , fields
-            (let+ from = field "from" string in
-             Command.Opam_templates { from }) )
+        , let+ from = string in
+          Command.Opam_templates from )
       ; ( "github-workflows"
         , let+ entries =
             repeat1_list
@@ -310,20 +326,15 @@ let decode_command =
           Command.Empty_mli modules )
       ; ( "cram-packages"
         , fields
-            (let+ applies_to = field_o "applies_to" raw_list
-             and+ extra_deps = field ~default:[] "deps" raw_list
+            (let+ applies_to = field_o "applies_to" strings
              and+ packages = field "packages" (repeat1_list (located string)) in
-             Command.Cram_packages { applies_to; extra_deps; packages }) )
+             Command.Cram_packages { applies_to; packages }) )
       ; ( "cram-windows"
         , let+ tests = strings in
           Command.Cram_windows tests )
       ; ( "cram-c-library"
-        , fields
-            (let+ name = field "name" string
-             and+ source = field "source" string
-             and+ header = field "header" string
-             and+ macos_rpath = field_b "macos_rpath" in
-             Command.Cram_c_library { name; source; header; macos_rpath }) )
+        , let+ name = string in
+          Command.Cram_c_library name )
       ; "bench-mains", return Command.Bench_mains
       ]
   in
@@ -333,14 +344,12 @@ let decode_command =
 let rules req =
   match Request.decode decode_command req with
   | Command.Check_sh -> check_sh req
-  | Opam_templates { from } -> opam_templates req ~from
+  | Opam_templates from -> opam_templates req ~from
   | Github_workflows entries -> Fiber.return (github_workflows entries)
   | Empty_mli modules -> Fiber.return (empty_mli modules)
-  | Cram_packages { applies_to; extra_deps; packages } ->
-    cram_packages req ~applies_to ~extra_deps ~packages
+  | Cram_packages { applies_to; packages } -> cram_packages req ~applies_to ~packages
   | Cram_windows tests -> Fiber.return (cram_windows tests)
-  | Cram_c_library { name; source; header; macos_rpath } ->
-    cram_c_library req ~name ~source ~header ~macos_rpath
+  | Cram_c_library name -> cram_c_library req ~name
   | Bench_mains -> bench_mains req
 ;;
 

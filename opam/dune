@@ -5,6 +5,4 @@
  (or
   (= %{profile} dev)
   (= %{profile} bench))
- (plugin.dune_rules
-  opam-templates
-  (from dune-private-libs.opam.template)))
+ (plugin.dune_rules opam-templates dune-private-libs.opam.template))
