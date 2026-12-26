@@ -1,3 +1,5 @@
+open Dune_lang.Opam_core
+
 val package_name : OpamTypes.name -> Dyn.t
 val package : OpamPackage.t -> Dyn.t
 val relop : OpamTypes.relop -> Dyn.t

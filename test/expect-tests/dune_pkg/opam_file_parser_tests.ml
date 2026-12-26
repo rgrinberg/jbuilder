@@ -1,4 +1,5 @@
 open Stdune
+open Dune_pkg
 module Parser = Dune_pkg.Opam_file_parser
 
 let check_opam_file name contents =

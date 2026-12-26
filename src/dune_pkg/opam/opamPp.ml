@@ -9,6 +9,7 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open Dune_lang.Opam_core
 open OpamParserTypes.FullPos
 open OpamTypesBase
 open OpamStd.Op

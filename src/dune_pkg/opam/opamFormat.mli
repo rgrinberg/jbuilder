@@ -9,6 +9,8 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open Dune_lang.Opam_core
+
 (** OPAM files syntax and conversion tools *)
 
 open OpamParserTypes.FullPos

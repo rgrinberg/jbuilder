@@ -9,6 +9,8 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open Dune_lang.Opam_core
+
 (** Definitions of many types used throughout *)
 
 (** {2 Filenames} *)

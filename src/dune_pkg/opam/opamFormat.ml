@@ -9,6 +9,7 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open Dune_lang.Opam_core
 open OpamParserTypes.FullPos
 open OpamTypes
 open OpamTypesBase
@@ -384,8 +385,6 @@ module V = struct
     in
     pp ~name:"filtered-constraints" parse_cs print_cs
   ;;
-
-  let version = string -| of_module "version" (module OpamPackage.Version)
 
   let ext_version =
     pp

@@ -1,6 +1,6 @@
 (**************************************************************************)
 (*                                                                        *)
-(*    Copyright 2012-2018 OCamlPro                                        *)
+(*    Copyright 2012-2020 OCamlPro                                        *)
 (*    Copyright 2012 INRIA                                                *)
 (*                                                                        *)
 (*  All rights reserved. This file is distributed under the terms of the  *)
@@ -9,24 +9,27 @@
 (*                                                                        *)
 (**************************************************************************)
 
-(** Helper functions on the base types (from [OpamTypes]) *)
+open Dune_lang.Opam_core
 
-open OpamParserTypes.FullPos
-open OpamTypes
+(** Typed filename manipulation: [Base], [Dir], [SubPath], and [t] *)
 
-val pos_null : pos
-val nullify_pos : 'a -> 'a with_pos
-val pos_best : pos -> pos -> pos
-val pos_file : filename -> pos
-val string_of_pos : pos -> string
+module Base : sig
+  include OpamStd.ABSTRACT
+end
 
-val filter_ident_of_string
-  :  string
-  -> name option list * variable * (string * string) option
+module Dir : sig
+  type t
+end
 
-val string_of_filter_ident
-  :  name option list * variable * (string * string) option
-  -> string
+type t
 
-val pkg_flag_of_string : string -> package_flag
-val string_of_pkg_flag : package_flag -> string
+val raw : string -> t
+val to_string : t -> string
+
+module SubPath : sig
+  type t
+
+  val of_string : string -> t
+  val to_string : t -> string
+  val normalised_string : t -> string
+end

@@ -9,6 +9,8 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open Dune_lang.Opam_core
+
 (** Functions for reading and writing OPAM files *)
 
 open OpamTypes

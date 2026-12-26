@@ -8,6 +8,8 @@
 (*  exception on linking described in the file LICENSE.                   *)
 (*                                                                        *)
 (**************************************************************************)
+
+open Dune_lang.Opam_core
 open OpamTypes
 open OpamTypesBase
 open OpamStd.Op

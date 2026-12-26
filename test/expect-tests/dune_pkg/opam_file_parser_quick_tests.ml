@@ -1,6 +1,12 @@
 open Base
 open Base_quickcheck.Export
 module Parser = Dune_pkg.Opam_file_parser
+module OpamFile = Dune_pkg.OpamFile
+module OpamParserTypes = Dune_pkg.OpamParserTypes
+module OpamPp = Dune_pkg.OpamPp
+module OpamPrinter = Dune_pkg.OpamPrinter
+module OpamStd = Dune_pkg.OpamStd
+module OpamTypesBase = Dune_pkg.OpamTypesBase
 
 let quick_test_config =
   { Base_quickcheck.Test.default_config with

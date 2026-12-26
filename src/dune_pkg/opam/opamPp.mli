@@ -9,6 +9,8 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open Dune_lang.Opam_core
+
 (** Generic bidirectional transformation toolbox for parsing/printing *)
 
 open OpamParserTypes.FullPos

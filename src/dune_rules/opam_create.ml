@@ -1,6 +1,9 @@
 open Import
 open Memo.O
 module Opam_file = Dune_pkg.Opam_file
+module OpamParserTypes = Dune_pkg.OpamParserTypes
+module OpamPrinter = Dune_pkg.OpamPrinter
+module OpamVersionCompare = Dune_pkg.OpamVersionCompare
 
 let default_build_command =
   let before_1_11 =

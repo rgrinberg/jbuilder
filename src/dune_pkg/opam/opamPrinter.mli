@@ -1,6 +1,6 @@
 (**************************************************************************)
 (*                                                                        *)
-(*    Copyright 2012-2015 OCamlPro                                        *)
+(*    Copyright 2012-2020 OCamlPro                                        *)
 (*    Copyright 2012 INRIA                                                *)
 (*                                                                        *)
 (*  All rights reserved. This file is distributed under the terms of the  *)
@@ -9,27 +9,16 @@
 (*                                                                        *)
 (**************************************************************************)
 
-type t = string
+open Dune_lang.Opam_core
 
-let to_string x = x
-let of_string x = x
-let compare v w = OpamVersionCompare.compare v w
-let current = of_string "2.2.0"
+(** Functions for converting parsed opam files back to strings *)
 
-let nopatch v =
-  try
-    let i = String.index v '.' in
-    let i = String.index_from v (i + 1) '.' in
-    String.sub v 0 i
-  with
-  | Not_found ->
-    let rec f i =
-      if i >= String.length v
-      then v
-      else (
-        match String.get v i with
-        | '0' .. '9' | '.' -> f (i + 1)
-        | _ -> String.sub v 0 i)
-    in
-    f 0
-;;
+module FullPos : sig
+  open OpamParserTypes.FullPos
+
+  val relop_kind : [< relop_kind ] -> string
+  val relop : relop -> string
+  val env_update_op_kind : env_update_op_kind -> string
+  val value : value -> string
+  val opamfile : opamfile -> string
+end

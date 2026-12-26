@@ -9,6 +9,8 @@
 (*                                                                        *)
 (**************************************************************************)
 
+open Dune_lang.Opam_core
+
 (** Formulas on packages, opt. with sub-formulas on versions, and conversion
     functions *)
 
