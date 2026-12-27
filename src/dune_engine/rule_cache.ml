@@ -37,10 +37,10 @@ module Database = struct
   let remove_target path =
     Fs_memo.Source_file_copy_cache.remove path;
     let t = Workspace_cache.rule_cache () in
-    Workspace_cache.mark_dirty ();
     match Path.Build.Table.find t.digests path with
     | None -> ()
     | Some { digest = _; siblings; generation } ->
+      Workspace_cache.mark_dirty ();
       let head = Targets.Produced.head siblings in
       let is_same_entry (entry : Workspace_cache.Rule_cache.digest) =
         phys_equal entry.siblings siblings && entry.generation = generation
@@ -83,9 +83,13 @@ module Database = struct
   let remove_subtree root =
     Fs_memo.Source_file_copy_cache.remove_subtree root;
     let t = Workspace_cache.rule_cache () in
-    Workspace_cache.mark_dirty ();
-    t.generation <- t.generation + 1;
-    Path.Build.Table.set t.invalidated_subtrees root t.generation
+    if
+      Path.Build.Table.length t.digests > 0
+      || Path.Build.Table.length (Workspace_cache.source_file_copies ()) > 0
+    then (
+      Workspace_cache.mark_dirty ();
+      t.generation <- t.generation + 1;
+      Path.Build.Table.set t.invalidated_subtrees root t.generation)
   ;;
 end
 
@@ -131,11 +135,11 @@ let compute_target_digests (targets : Targets.Validated.t)
     (match
        Targets.Produced.map_with_errors targets ~f:(fun file ->
          match Database.digest file with
-         | None -> Error ()
+         | None -> raise_notrace Exit
          | Some { digest; siblings = _; _ } -> Ok digest)
      with
      | Ok produced_targets -> Dune_cache.Hit_or_miss.Hit produced_targets
-     | Error _ -> Miss Miss_reason.Targets_missing)
+     | Error _ | (exception Exit) -> Miss Miss_reason.Targets_missing)
 ;;
 
 let lookup_impl ~rule_digest ~targets ~env ~build_deps =

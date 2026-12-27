@@ -271,7 +271,8 @@ module Rule_cache = struct
   ;;
 
   let is_generation_valid t path ~generation =
-    Path.Build.Table.length t.invalidated_subtrees = 0
+    generation >= t.generation
+    || Path.Build.Table.length t.invalidated_subtrees = 0
     || generation >= invalidation_generation t.invalidated_subtrees path
   ;;
 
