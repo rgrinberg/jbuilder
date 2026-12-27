@@ -372,7 +372,28 @@ module Cached_digest = struct
   ;;
 end
 
-module Source_file_copy_cache = struct
+let source_file_copy_targets = Path.Source.Table.create 128
+
+let add_source_file_copy_target ~src ~dst =
+  let targets =
+    match Path.Source.Table.find source_file_copy_targets src with
+    | None -> Path.Build.Set.singleton dst
+    | Some targets -> Path.Build.Set.add targets dst
+  in
+  Path.Source.Table.set source_file_copy_targets src targets
+;;
+
+let remove_source_file_copy_target ~src ~dst =
+  match Path.Source.Table.find source_file_copy_targets src with
+  | None -> ()
+  | Some targets ->
+    let targets = Path.Build.Set.remove targets dst in
+    if Path.Build.Set.is_empty targets
+    then Path.Source.Table.remove source_file_copy_targets src
+    else Path.Source.Table.set source_file_copy_targets src targets
+;;
+
+module Source_file_copy_cache0 = struct
   let dst_stats dst =
     Path.Build.Table.find (Workspace_cache.source_file_copies ()) dst
     |> Option.map ~f:(fun { Workspace_cache.Source_file_copy.dst_stats; _ } -> dst_stats)
@@ -418,22 +439,37 @@ module Source_file_copy_cache = struct
     | None | Some _ -> ()
   ;;
 
+  let invalidate_all () =
+    Path.Source.Table.clear source_file_copy_targets;
+    Workspace_cache.source_file_copies ()
+    |> Path.Build.Table.iter ~f:(fun (data : Workspace_cache.Source_file_copy.t) ->
+      match data.src_stats with
+      | None -> ()
+      | Some _ ->
+        Workspace_cache.mark_dirty ();
+        data.src_stats <- None)
+  ;;
+
   let remove dst =
     let t = Workspace_cache.source_file_copies () in
-    if Path.Build.Table.mem t dst
-    then (
+    match Path.Build.Table.find t dst with
+    | None -> ()
+    | Some { Workspace_cache.Source_file_copy.src; _ } ->
+      remove_source_file_copy_target ~src ~dst;
       Workspace_cache.mark_dirty ();
-      Path.Build.Table.remove t dst)
+      Path.Build.Table.remove t dst
   ;;
 
   let remove_subtree root =
     Workspace_cache.source_file_copies ()
-    |> Path.Build.Table.filteri_inplace ~f:(fun ~key:path ~data:_ ->
-      if Path.Build.is_descendant path ~of_:root
-      then (
-        Workspace_cache.mark_dirty ();
-        false)
-      else true)
+    |> Path.Build.Table.filteri_inplace
+         ~f:(fun ~key:path ~data:{ Workspace_cache.Source_file_copy.src; _ } ->
+           if Path.Build.is_descendant path ~of_:root
+           then (
+             remove_source_file_copy_target ~src ~dst:path;
+             Workspace_cache.mark_dirty ();
+             false)
+           else true)
   ;;
 end
 
@@ -454,7 +490,7 @@ let source_file_copy_is_up_to_date ~src ~dst =
   let src_path = Path.source src in
   let dst_path = Path.build dst in
   let dst_stats =
-    match Source_file_copy_cache.dst_stats dst with
+    match Source_file_copy_cache0.dst_stats dst with
     | Some _ as stats -> stats
     | None ->
       (match Stat.stat (Path.to_string dst_path) with
@@ -868,8 +904,6 @@ end = struct
          Memo.return ())
   ;;
 
-  let source_file_copy_targets = Path.Source.Table.create 128
-
   let memo_for_source_file_copies =
     Memo.create
       "fs_memo_for_source_file_copies"
@@ -892,12 +926,7 @@ end = struct
     match !state with
     | No_file_watcher -> Memo.return ()
     | Waiting_for_file_watcher _ | File_watcher _ ->
-      let targets =
-        match Path.Source.Table.find source_file_copy_targets src with
-        | None -> Path.Build.Set.singleton dst
-        | Some targets -> Path.Build.Set.add targets dst
-      in
-      Path.Source.Table.set source_file_copy_targets src targets;
+      add_source_file_copy_target ~src ~dst;
       Memo.exec memo_for_source_file_copies src
   ;;
 
@@ -938,7 +967,7 @@ end = struct
                source_file_copy_is_up_to_date ~src ~dst)
            then Memo.Invalidation.empty
            else (
-             Path.Build.Set.iter targets ~f:Source_file_copy_cache.invalidate;
+             Path.Build.Set.iter targets ~f:Source_file_copy_cache0.invalidate;
              Memo.Node.invalidate (Memo.node memo_for_source_file_copies src) ~reason))
     in
     match update_all path with
@@ -1176,11 +1205,20 @@ let handle_queue_overflow () =
   Fs_cache.clear Fs_cache.Untracked.file_digest;
   Fs_cache.clear Fs_cache.Untracked.dir_contents;
   Cached_digest.invalidate_cached_timestamps ();
+  Source_file_copy_cache0.invalidate_all ();
   Memo.Invalidation.invalidate_caches ~reason:Event_queue_overflow
 ;;
 
 let track_source_file_copy = Watcher.track_source_file_copy
 let init = Watcher.init
+
+module Source_file_copy_cache = struct
+  include Source_file_copy_cache0
+
+  let track_target ~src ~dst =
+    if Watcher.enabled () then add_source_file_copy_target ~src ~dst
+  ;;
+end
 
 module Untracked = struct
   let file_digest = Fs_cache.read Fs_cache.Untracked.file_digest
