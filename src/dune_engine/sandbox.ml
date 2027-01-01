@@ -412,11 +412,16 @@ let register_snapshot_promotion t (targets : Targets.Validated.t) ~old_snapshot 
   let add_delete what file = deletes := (what, in_source_tree file) :: !deletes in
   let target_root_in_sandbox = map_real_path t targets.root in
   let is_target p =
-    let dir = Path.as_in_build_dir_exn (Path.parent_exn p) in
-    Path.Build.equal dir target_root_in_sandbox
-    &&
-    let basename = Path.basename p in
-    Filename.Set.mem targets.files basename || Filename.Set.mem targets.dirs basename
+    match
+      Path.as_in_build_dir_exn p
+      |> Path.Build.local
+      |> Path.Local.descendant ~of_:(Path.Build.local target_root_in_sandbox)
+      |> Option.bind ~f:Path.Local.split_first_component
+    with
+    | None -> false
+    | Some (name, rest) ->
+      Filename.Set.mem targets.dirs name
+      || (Path.Local.is_root rest && Filename.Set.mem targets.files name)
   in
   let () =
     Path.Map.iter2 old_snapshot new_snapshot ~f:(fun p before after ->
