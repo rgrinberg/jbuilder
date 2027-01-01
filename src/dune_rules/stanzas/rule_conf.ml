@@ -199,6 +199,15 @@ let long_form ~loc =
          in
          field_missing ~hints loc "action"
      in
+     (match mode, targets with
+      | Rule_mode.Fallback, Static { targets; multiplicity = _ }
+        when List.exists targets ~f:(function
+               | _, Targets_spec.Kind.Directory -> true
+               | _, File -> false) ->
+        User_error.raise
+          ~loc
+          [ Pp.text "Directory targets are not allowed in fallback rules." ]
+      | _ -> ());
      { targets
      ; deps
      ; action
